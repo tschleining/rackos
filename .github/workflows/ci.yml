@@ -116,25 +116,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libnss3-tools
 
-      - name: Run HTTP browser tests
-        run: npm --prefix web run test:e2e
-
-      - name: Run verified HTTPS browser tests
+      - name: Run authenticated HTTPS appliance browser tests
         run: ./scripts/test-console-https.sh
 
-      - name: Build authentication-enabled console
-        env:
-          VITE_RACKOS_AUTHENTICATION: "true"
-        run: npm --prefix web run build
-
-      - name: Run authentication browser tests
+      - name: Run isolated authentication browser tests
         run: |
           npm --prefix web exec \
             --workspace=@rackos/console \
             -- playwright test \
             --config=playwright.auth.config.ts
-
-      - name: Restore default console build
-        env:
-          VITE_RACKOS_AUTHENTICATION: "false"
-        run: npm --prefix web run build

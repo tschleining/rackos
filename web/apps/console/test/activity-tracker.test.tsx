@@ -304,15 +304,29 @@ describe("Administrator activity tracker", () => {
       "keydown",
     ];
 
-    const activityListeners =
+    const getActivityListeners = () =>
       addListener.mock.calls.filter(
-        (call) =>
-          types.includes(call[0]),
+        (call) => types.includes(call[0]),
       );
 
-    expect(
-      activityListeners,
-    ).toHaveLength(3);
+    // Wait for the authenticated activity
+    // tracker's effect to register its listeners.
+    await waitFor(() => {
+      expect(
+        getActivityListeners(),
+      ).toHaveLength(3);
+    });
+
+    const activityListeners =
+      getActivityListeners();
+
+    for (const type of types) {
+      expect(
+        activityListeners.filter(
+          (call) => call[0] === type,
+        ),
+      ).toHaveLength(1);
+    }
 
     unmount();
 

@@ -1,36 +1,30 @@
-
-import { fileURLToPath } from "node:url";
-
 import {
   defineConfig,
   devices,
 } from "@playwright/test";
 
-const rootDirectory = fileURLToPath(
-  new URL("../../..", import.meta.url),
-);
-
-const httpsEnabled =
-  process.env.RACKOS_E2E_HTTPS === "true";
-
 if (
-  httpsEnabled &&
-  !process.env.NODE_EXTRA_CA_CERTS
+  !process.env.NODE_EXTRA_CA_CERTS ||
+  !process.env.RACKOS_E2E_FIXTURE_FILE
 ) {
   throw new Error(
-    "HTTPS browser tests require a trusted management CA",
+    "Integrated browser tests require ./scripts/test-console-https.sh",
   );
 }
 
-const scheme = httpsEnabled
-  ? "https"
-  : "http";
-
-const baseURL =
-  `${scheme}://127.0.0.1:18780`;
+if (
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0"
+) {
+  throw new Error(
+    "TLS certificate verification must be enabled",
+  );
+}
 
 export default defineConfig({
   testDir: "./e2e",
+
+  outputDir:
+    "./test-results/integrated",
 
   fullyParallel: false,
   workers: 1,
@@ -45,41 +39,28 @@ export default defineConfig({
   reporter: "list",
 
   use: {
-    baseURL,
+    baseURL:
+      "https://127.0.0.1:18780",
 
     ignoreHTTPSErrors: false,
 
-    trace: "retain-on-failure",
-    screenshot: "only-on-failure",
+    serviceWorkers: "block",
+
+    // Real session cookies and synthetic
+    // credentials must not be retained in
+    // persistent browser diagnostic artifacts.
+    trace: "off",
+    screenshot: "off",
+    video: "off",
   },
 
   projects: [
     {
       name: "chromium",
+
       use: {
         ...devices["Desktop Chrome"],
       },
     },
   ],
-
-  // HTTPS tests use the isolated launcher to
-  // initialize certificate trust before Playwright
-  // and its browser processes start.
-  webServer: httpsEnabled
-    ? undefined
-    : {
-        command: "./scripts/test-console-server.sh",
-        cwd: rootDirectory,
-        url: `${baseURL}/readyz`,
-        timeout: 60_000,
-        reuseExistingServer: false,
-
-        gracefulShutdown: {
-          signal: "SIGTERM",
-          timeout: 15_000,
-        },
-
-        stdout: "pipe",
-        stderr: "pipe",
-      },
 });

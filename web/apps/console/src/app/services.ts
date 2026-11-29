@@ -7,16 +7,6 @@ import {
   RackOSAPIClient,
 } from "@rackos/api-client";
 
-/**
- * Authentication remains opt-in until the
- * appliance daemon enforces authenticated
- * management access.
- *
- * There is no automatic runtime fallback.
- */
-export const authenticationEnabled =
-  import.meta.env.VITE_RACKOS_AUTHENTICATION === "true";
-
 type UnauthorizedCapture =
   () => (() => void) | undefined;
 
@@ -54,9 +44,14 @@ export function captureManagementUnauthorized():
   return unauthorizedBinding?.capture();
 }
 
+/**
+ * All RackOS console management requests use
+ * the authenticated same-origin API client.
+ *
+ * There is no unauthenticated console mode.
+ */
 export const api = new RackOSAPIClient({
-  authenticatedManagement:
-    authenticationEnabled,
+  authenticatedManagement: true,
 
   captureManagementUnauthorized,
 });
@@ -113,7 +108,3 @@ export function createQueryClient(): QueryClient {
     },
   });
 }
-
-// Preserve the existing query client for the
-// legacy, unauthenticated development console.
-export const queryClient = createQueryClient();

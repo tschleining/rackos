@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -9,6 +10,10 @@ import (
 	"time"
 
 	"github.com/tschleining/rackos/internal/appliance/retention"
+)
+
+var ErrManagementTLSRequired = errors.New(
+	"RACKOS_MANAGEMENT_TLS must be true: management HTTPS is required",
 )
 
 type Config struct {
@@ -27,9 +32,23 @@ func Default() Config {
 		GRPCAddr:             "127.0.0.1:50051",
 		DataDir:              "./data",
 		LogLevel:             slog.LevelInfo,
-		ManagementTLS:        false,
+		ManagementTLS:        true,
 		PerformanceRetention: retention.DefaultPolicy(),
 	}
+}
+
+// ValidateManagement rejects configurations that
+// would allow unencrypted management access.
+//
+// Management HTTPS is mandatory regardless of
+// whether configuration was loaded from the
+// environment or constructed programmatically.
+func (cfg Config) ValidateManagement() error {
+	if !cfg.ManagementTLS {
+		return ErrManagementTLSRequired
+	}
+
+	return nil
 }
 
 func Load() (Config, error) {
@@ -80,13 +99,19 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		switch value {
 		case "true":
 			cfg.ManagementTLS = true
+
 		case "false":
-			cfg.ManagementTLS = false
+			return Config{}, ErrManagementTLSRequired
+
 		default:
 			return Config{}, fmt.Errorf(
-				"RACKOS_MANAGEMENT_TLS must be true or false",
+				"RACKOS_MANAGEMENT_TLS must be true",
 			)
 		}
+	}
+
+	if err := cfg.ValidateManagement(); err != nil {
+		return Config{}, err
 	}
 
 	policy, err := loadRetentionPolicy(lookup)

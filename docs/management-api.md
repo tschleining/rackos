@@ -8,25 +8,25 @@ A separate administrator authentication API provides login, logout, session insp
 
 Default base URL:
 
-    http://127.0.0.1:8080
+    https://127.0.0.1:8080
 
-The listening address is configured through the
-`RACKOS_HTTP_ADDR` environment variable.
+The listening address is configured through the `RACKOS_HTTP_ADDR` environment variable.
 
 Only explicit loopback IP addresses are permitted.
 
-The Management API supports optional management HTTPS.
+Management HTTPS using TLS 1.3 is mandatory. The appliance generates a dedicated management certificate authority at `management-pki/ca.crt` within its data directory.
 
-Administrator authentication middleware, authentication endpoints, CSRF protection, and the complete authenticated management router are implemented but are not yet enabled in the running appliance daemon.
+Clients must verify the management server certificate using the appliance management CA.
 
-Existing management requests retain their current behavior until live authentication enforcement is introduced.
+Public health, readiness, and version endpoints do not require authentication.
 
-Remote management access is not supported.
+All other management endpoints require a valid administrator session, except the explicitly public POST login endpoint.
 
-See [Management Authentication](management-authentication.md) for the authentication policy and current implementation status.
+Authentication mutations require same-origin CSRF protection.
 
-Do not expose the API through a reverse proxy or
-port forwarding.
+Remote management access is not supported. Do not expose the API through a reverse proxy or port forwarding.
+
+See [Management Authentication](management-authentication.md) for the authentication policy, administrator setup, session behavior, and security requirements.
 
 ## Endpoints
 
@@ -58,8 +58,6 @@ The authenticated management router provides the following endpoints:
 These endpoints require HTTPS.
 
 All authentication mutations require same-origin CSRF protection.
-
-The authentication endpoints are implemented and tested but are not yet exposed by the running appliance daemon.
 
 See [Management Authentication](management-authentication.md) for complete request and response contracts, cookie behavior, rate limiting, and security requirements.
 
@@ -621,55 +619,106 @@ not the exact serialized JSON response size.
 
 ## Usage Examples
 
-Set the appliance address and a registered device ID:
-
-```bash
-BASE_URL="http://127.0.0.1:8080"
-
-DEVICE_ID="12345678-1234-4000-8000-123456789abc"
-```
-
-Retrieve the latest performance snapshot:
+Public appliance health information can be retrieved using the local management CA:
 
 ```bash
 curl -fsS \
-  "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/latest"
+  --cacert ./data/management-pki/ca.crt \
+  https://127.0.0.1:8080/healthz
 ```
 
-Retrieve historical performance:
+Protected management requests require an administrator session.
+
+The following interactive Bash example requires curl and Python 3. It prompts for the administrator password without echo, creates a private temporary cookie jar, retrieves protected management information, and revokes the session on exit.
 
 ```bash
-curl -fsS \
-  "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/history?limit=10"
+(
+  set -eu
+  set -o pipefail
+
+  umask 077
+
+  BASE_URL="https://127.0.0.1:8080"
+  CA_PATH="./data/management-pki/ca.crt"
+
+  DEVICE_ID="12345678-1234-4000-8000-123456789abc"
+
+  SESSION_DIR="$(mktemp -d)"
+  COOKIE_JAR="$SESSION_DIR/cookies.txt"
+
+  cleanup() {
+    if [ -s "$COOKIE_JAR" ]; then
+      curl -fsS --max-time 5 \
+        --cacert "$CA_PATH" \
+        --cookie "$COOKIE_JAR" \
+        -H "Origin: $BASE_URL" \
+        -H "X-RackOS-CSRF: 1" \
+        -X POST \
+        "$BASE_URL/api/v1/auth/logout" \
+        >/dev/null || true
+    fi
+
+    rm -rf "$SESSION_DIR"
+  }
+
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  python3 -c '
+import getpass
+import json
+import sys
+
+if not sys.stdin.isatty():
+    sys.exit("Interactive terminal required")
+
+json.dump({
+    "username": "admin",
+    "password": getpass.getpass("Administrator password: ")
+}, sys.stdout)
+' | curl -fsS \
+    --cacert "$CA_PATH" \
+    --cookie-jar "$COOKIE_JAR" \
+    -H "Origin: $BASE_URL" \
+    -H "X-RackOS-CSRF: 1" \
+    -H "Content-Type: application/json" \
+    --data-binary @- \
+    "$BASE_URL/api/v1/auth/login" \
+    >/dev/null
+
+  rackos_get() {
+    curl -fsS \
+      --cacert "$CA_PATH" \
+      --cookie "$COOKIE_JAR" \
+      "$@"
+  }
+
+  rackos_get "$BASE_URL/api/v1/devices"
+
+  rackos_get \
+    "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/latest"
+
+  rackos_get \
+    "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/history?limit=10"
+
+  rackos_get --get \
+    "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/history" \
+    --data-urlencode "from=2026-11-26T12:00:00Z" \
+    --data-urlencode "to=2026-11-26T13:00:00Z" \
+    --data-urlencode "limit=10"
+)
 ```
 
-Retrieve a bounded historical range:
+Replace the example device identity with an actual registered device ID, and adjust historical time bounds as necessary.
 
-```bash
-curl -fsS --get \
-  "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/history" \
-  --data-urlencode "from=2026-11-26T12:00:00Z" \
-  --data-urlencode "to=2026-11-26T13:00:00Z" \
-  --data-urlencode "limit=10"
-```
+For subsequent historical pages, repeat the original query bounds and include the returned `next_cursor` value as the `cursor` parameter.
 
-For subsequent pages, repeat the original time
-bounds and supply the returned continuation token:
+Administrator passwords must not be placed in command-line arguments, shell history, or environment variables.
 
-```bash
-curl -fsS --get \
-  "$BASE_URL/api/v1/devices/$DEVICE_ID/performance/history" \
-  --data-urlencode "from=2026-11-26T12:00:00Z" \
-  --data-urlencode "to=2026-11-26T13:00:00Z" \
-  --data-urlencode "limit=10" \
-  --data-urlencode "cursor=$CURSOR"
-```
+Session cookie files contain sensitive authentication material and must not be committed, logged, or retained unnecessarily.
 
-Replace the example device identity with an actual
-registered device ID.
-
-Set `CURSOR` to the previous response's
-`next_cursor` value before requesting another page.
+Ordinary management requests do not renew administrator session activity.
 
 ## Security
 
@@ -745,10 +794,6 @@ go test -race -count=1 -v \
 - No performance alerting or threshold evaluation.
 - No snapshot-isolated pagination across requests.
 - Device summaries are calculated from registered records.
-- Administrator authentication is not yet enforced by the running appliance daemon.
-- The administrator authentication interface is implemented and tested using an authentication-enabled frontend build.
-- Complete browser authentication against the running appliance daemon remains pending.
-- Management HTTPS remains optional in the current daemon configuration.
 - Remote management access remains unsupported.
 
 See [performance-storage.md](performance-storage.md)

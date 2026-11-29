@@ -1,9 +1,12 @@
-
 #!/bin/sh
 
 set -eu
 
+umask 077
+
 ROOT_DIR="$(CDPATH= cd "$(dirname "$0")/.." && pwd)"
+
+cd "$ROOT_DIR"
 
 BINARY="$ROOT_DIR/bin/rackosd-web"
 
@@ -43,6 +46,8 @@ TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/rackos-console-https.XXXXXX")"
 APPLIANCE_DIR="$TEST_ROOT/appliance"
 BROWSER_HOME="$TEST_ROOT/browser-home"
 
+CREDENTIALS_PATH="$TEST_ROOT/credentials.json"
+
 CA_PATH="$APPLIANCE_DIR/management-pki/ca.crt"
 
 BASE_URL="https://127.0.0.1:18780"
@@ -64,12 +69,26 @@ trap 'exit 143' TERM
 
 mkdir -p "$BROWSER_HOME"
 
-echo "Starting isolated RackOS HTTPS browser-test appliance"
+echo "Initializing isolated browser-test appliance"
+
+RACKOS_E2E_FIXTURE_ROOT="$TEST_ROOT" \
+go test \
+    -count=1 \
+    -run '^TestPrepareConsoleBrowserFixture$' \
+    ./cmd/rackosctl
+
+if [ ! -s "$CREDENTIALS_PATH" ]; then
+    echo "Administrator fixture credentials were not created." >&2
+    exit 1
+fi
+
+echo "Starting authenticated RackOS HTTPS browser-test appliance"
 
 RACKOS_DATA_DIR="$APPLIANCE_DIR" \
 RACKOS_HTTP_ADDR=127.0.0.1:18780 \
 RACKOS_GRPC_ADDR=127.0.0.1:18751 \
 RACKOS_MANAGEMENT_TLS=true \
+RACKOS_GRPC_TLS_NAMES=127.0.0.1 \
 RACKOS_PERFORMANCE_RETENTION=0s \
 RACKOS_LOG_LEVEL=info \
 "$BINARY" &
@@ -109,6 +128,23 @@ if [ "$READY" != "true" ]; then
     exit 1
 fi
 
+echo "Verifying anonymous management rejection"
+
+ANONYMOUS_STATUS="$(curl \
+    --noproxy '*' \
+    --silent \
+    --show-error \
+    --max-time 5 \
+    --cacert "$CA_PATH" \
+    --output /dev/null \
+    --write-out '%{http_code}' \
+    "$BASE_URL/api/v1/devices")"
+
+if [ "$ANONYMOUS_STATUS" != "401" ]; then
+    echo "Anonymous management access was not rejected." >&2
+    exit 1
+fi
+
 echo "Initializing disposable browser certificate trust"
 
 export HOME="$BROWSER_HOME"
@@ -143,13 +179,15 @@ export PLAYWRIGHT_BROWSERS_PATH="$BROWSER_PATH"
 # Node must load this certificate at startup.
 export NODE_EXTRA_CA_CERTS="$CA_PATH"
 
-export RACKOS_E2E_HTTPS=true
+export RACKOS_E2E_FIXTURE_FILE="$CREDENTIALS_PATH"
 
 export NO_PROXY="127.0.0.1,localhost,::1"
 export no_proxy="$NO_PROXY"
 
-echo "Running browser tests with certificate verification enabled"
+echo "Running authenticated browser tests with certificate verification enabled"
 
-cd "$ROOT_DIR"
-
-npm --prefix web run test:e2e
+npm --prefix web exec \
+    --workspace=@rackos/console \
+    -- playwright test \
+    --config=playwright.config.ts \
+    "$@"

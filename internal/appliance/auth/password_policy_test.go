@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -21,7 +23,7 @@ func TestPasswordPolicy(t *testing.T) {
 		},
 		{
 			"minimum length",
-			"abcdefghijklmno",
+			"r7m4v2q8k9z3t6n",
 			nil,
 		},
 		{
@@ -217,5 +219,287 @@ func TestPasswordLengthAfterNormalization(
 
 	if !errors.Is(err, ErrPasswordTooShort) {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+func TestEmbeddedPasswordBlocklistCoverage(
+	t *testing.T,
+) {
+	const expectedLineCount = 100_000
+
+	actual := bytes.Count(
+		bundledCommonPasswords,
+		[]byte{'\n'},
+	)
+
+	if actual != expectedLineCount {
+		t.Fatalf(
+			"expected %d blocklist lines, got %d",
+			expectedLineCount,
+			actual,
+		)
+	}
+
+	// Confirm representative entries from
+	// the pinned upstream dataset.
+	for _, candidate := range []string{
+		"password",
+		"123456789123456",
+		"123456789987654321",
+		"1qaz2wsx3edc4rfv",
+	} {
+		if !isBundledBlockedPassword(
+			[]byte(candidate),
+		) {
+			t.Fatal(
+				"expected bundled blocklist entry is missing",
+			)
+		}
+	}
+}
+
+func TestExpandedPasswordBlocklist(
+	t *testing.T,
+) {
+	tests := []struct {
+		name     string
+		password string
+	}{
+		{
+			name:     "common long numeric password",
+			password: "123456789123456",
+		},
+		{
+			name:     "common keyboard sequence",
+			password: "1qaz2wsx3edc4rfv",
+		},
+		{
+			name:     "case-insensitive dataset comparison",
+			password: "1QAZ2WSX3EDC4RFV",
+		},
+		{
+			name:     "dataset entry with surrounding whitespace",
+			password: "  123456789123456  ",
+		},
+		{
+			name:     "common password padded to minimum length",
+			password: "    password    ",
+		},
+		{
+			name:     "alphabetic sequence",
+			password: "abcdefghijklmno",
+		},
+		{
+			name:     "famous passphrase without spaces",
+			password: "correcthorsebatterystaple",
+		},
+		{
+			name:     "application-specific password",
+			password: "rackosadminpassword",
+		},
+		{
+			name:     "application-specific case variation",
+			password: "RACKOSADMINPASSWORD",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateNewPassword(
+				"admin",
+				[]byte(tc.password),
+			)
+
+			if !errors.Is(
+				err,
+				ErrCommonPassword,
+			) {
+				t.Fatalf(
+					"expected common password rejection, got %v",
+					err,
+				)
+			}
+		})
+	}
+}
+
+func TestPasswordBlocklistUsesWholePasswordComparison(
+	t *testing.T,
+) {
+	tests := []string{
+		"violet-orbit-frost-lantern-72",
+		"purple clouds above the forest",
+		"silver rivers beneath the mountains",
+		"café beneath the mountains",
+		"mountains surround the rackosadministrator",
+		"lantern-passwordpassword-river-83",
+	}
+
+	for index, candidate := range tests {
+		err := ValidateNewPassword(
+			"admin",
+			[]byte(candidate),
+		)
+
+		if err != nil {
+			t.Fatalf(
+				"valid candidate %d rejected: %v",
+				index,
+				err,
+			)
+		}
+	}
+}
+
+func TestPasswordBlocklistPreservesInput(
+	t *testing.T,
+) {
+	password := []byte(
+		"  1QAZ2WSX3EDC4RFV  ",
+	)
+
+	expected := bytes.Clone(password)
+
+	defer clear(password)
+	defer clear(expected)
+
+	err := ValidateNewPassword(
+		"admin",
+		password,
+	)
+
+	if !errors.Is(
+		err,
+		ErrCommonPassword,
+	) {
+		t.Fatalf(
+			"unexpected validation result: %v",
+			err,
+		)
+	}
+
+	if !bytes.Equal(
+		password,
+		expected,
+	) {
+		t.Fatal(
+			"blocklist validation modified caller input",
+		)
+	}
+}
+
+func TestPasswordBlocklistDoesNotInvalidateExistingCredentials(
+	t *testing.T,
+) {
+	ctx := context.Background()
+
+	// This password is rejected by the new
+	// embedded dataset but was not present
+	// in the original local blocklist.
+	password := []byte(
+		"123456789123456",
+	)
+
+	defer clear(password)
+
+	err := ValidateNewPassword(
+		"admin",
+		password,
+	)
+
+	if !errors.Is(
+		err,
+		ErrCommonPassword,
+	) {
+		t.Fatalf(
+			"expected new-password rejection, got %v",
+			err,
+		)
+	}
+
+	_, err = HashPassword(
+		ctx,
+		"admin",
+		password,
+	)
+
+	if !errors.Is(
+		err,
+		ErrCommonPassword,
+	) {
+		t.Fatalf(
+			"hashing accepted a blocked new password: %v",
+			err,
+		)
+	}
+
+	// Construct a synthetic historical
+	// credential using the stable hashing
+	// scheme without the new-password policy.
+	//
+	// This models a password accepted before
+	// the blocklist was expanded.
+	digest := admin.PasswordDigest{
+		Scheme: admin.PasswordScheme,
+	}
+
+	for i := range digest.Salt {
+		digest.Salt[i] = byte(i)
+	}
+
+	hash, err := derivePasswordHash(
+		ctx,
+		password,
+		digest.Salt,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer clear(hash[:])
+
+	digest.Hash = hash
+
+	defer clear(digest.Hash[:])
+
+	// Existing credentials must remain
+	// verifiable after a blocklist update.
+	valid, err := VerifyPassword(
+		ctx,
+		password,
+		digest,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !valid {
+		t.Fatal(
+			"blocklist expansion invalidated an existing credential",
+		)
+	}
+}
+
+func BenchmarkEmbeddedPasswordBlocklist(
+	b *testing.B,
+) {
+	// An absent candidate requires scanning
+	// the entire embedded dataset.
+	password := []byte(
+		"violet-orbit-frost-lantern-72",
+	)
+
+	defer clear(password)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		if isBundledBlockedPassword(
+			password,
+		) {
+			b.Fatal(
+				"unexpected blocklist match",
+			)
+		}
 	}
 }

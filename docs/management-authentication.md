@@ -4,9 +4,13 @@ RackOS provides administrator authentication through persistent server-side sess
 
 ## Implementation Status
 
-The administrator authentication API, persistent session repository, authenticated management router, and browser authentication interface are implemented and tested.
+The administrator authentication API, persistent session repository, authenticated management router, and browser authentication interface are integrated into the running RackOS appliance.
 
-The authentication-enabled web console provides:
+Administrator authentication and management HTTPS are mandatory.
+
+The appliance requires an initialized, active administrator account before starting network services.
+
+Every console build provides:
 
 - Administrator login and logout.
 - Read-only session restoration.
@@ -20,21 +24,53 @@ The authentication-enabled web console provides:
 - Generic authentication error presentation.
 - Login rate-limit feedback.
 
-The running appliance daemon does not yet use the complete authenticated management router.
+There is no unauthenticated management mode or frontend authentication build switch.
 
-Frontend authentication is currently enabled through an explicit build-time configuration:
+The embedded console entry point and static assets remain accessible without authentication so an administrator can load the login interface. Protected management data remains inaccessible without a valid administrator session.
+
+RackOS remains pre-alpha software. Mandatory authentication does not imply production readiness or support for remote management.
+
+## Administrator Initialization
+
+On a fresh installation, the appliance initializes its SQLite database and exits before starting network services.
+
+With the appliance stopped, initialize the administrator using:
 
 ```bash
-VITE_RACKOS_AUTHENTICATION=true npm --prefix web run build
+./bin/rackosctl admin init \
+  --username admin \
+  --confirm-offline \
+  --data-dir ./data
 ```
 
-The default frontend build preserves the existing unauthenticated management console until live daemon enforcement is introduced.
+The administrator password is entered interactively and confirmed before being stored.
 
-Authentication-enabled browser tests exercise the production frontend against controlled authentication API responses. These tests do not replace real HTTPS, secure cookie, persistent session, or integrated daemon security testing.
+Administrator passwords require between 15 and 128 Unicode characters after normalization. Password selection is checked against an embedded common-password dataset, predictable RackOS-specific passwords, and the administrator username.
 
-The existing management console must not be considered an authenticated production management interface.
+Password verification uses the versioned Argon2id password scheme.
 
-Live daemon enforcement and complete end-to-end administrator authentication remain pending.
+Verify initialization with:
+
+```bash
+./bin/rackosctl admin status --data-dir ./data
+```
+
+An existing administrator password can be replaced offline:
+
+```bash
+./bin/rackosctl admin reset-password \
+  --username admin \
+  --confirm-offline \
+  --data-dir ./data
+```
+
+Password replacement invalidates existing administrator sessions transactionally.
+
+The appliance must be stopped during administrator initialization or password recovery. The `--confirm-offline` option represents the operator's confirmation that the appliance is stopped; it is not an operating system process lock.
+
+Existing installations without an administrator must complete initialization before restarting network services.
+
+The appliance refuses to start when its administrator account is inactive. Password replacement is not an administrator reactivation mechanism.
 
 ## Authentication Policy
 
@@ -58,11 +94,25 @@ Encoded paths, alternate paths, unsupported methods, and newly introduced endpoi
 
 All authentication endpoints require HTTPS.
 
-Public health, readiness, and version endpoints may remain accessible over local HTTP.
+Public health, readiness, and version endpoints do not require an
+administrator session, but the running appliance serves all management
+requests exclusively over HTTPS using TLS 1.3.
+
+`RACKOS_MANAGEMENT_TLS` defaults to true. Explicitly disabling
+management TLS is rejected during configuration validation.
 
 ## Router Construction
 
-The complete authenticated management router is constructed using `NewAuthenticatedManagementHandlerWithAuth`.
+The running appliance constructs its management server using
+`NewAuthenticatedManagementServer`, which uses
+`NewAuthenticatedManagementHandlerWithAuth` internally.
+
+One administrator repository and one persistent session repository
+are created per daemon instance.
+
+Persisted sessions are invalidated before network listeners are created.
+The authenticated router and session maintenance worker share the same
+session repository instance.
 
 Authentication endpoints and protected management routes share the same persistent session repository.
 
@@ -370,7 +420,15 @@ Repeated successful logins can create additional sessions until the configured c
 
 If a connection fails after session issuance commits but before cookie delivery, the unused session may persist until expiration or cleanup.
 
-The existing password blocklist is limited and must be expanded before production browser authentication is enabled.
+New administrator passwords are checked against an embedded,
+revision-pinned common-password dataset and a supplemental
+RackOS-specific blocklist.
+
+The dataset requires no external service or runtime download.
+It is not a comprehensive compromised-password database.
+
+Blocklist updates do not invalidate existing administrator
+credentials during password verification.
 
 Password buffer clearing provides best-effort memory hygiene rather than guaranteed secret erasure.
 
@@ -400,13 +458,32 @@ Complete backend regression suite:
 go test -race -count=1 ./...
 ```
 
+Live daemon regression:
+
+```
+go test -race -count=1 \
+  -run '^TestDaemonEnforcesManagementAuthentication$' \
+  ./cmd/rackosd
+```
+
 Integration tests exercise real HTTPS connections, persistent SQLite sessions, Argon2id verification, HTTP cookie-jar behavior, and transactional audit logging.
 
 The authentication-enabled frontend is additionally validated through TypeScript API client tests, React component tests, and Chromium browser integration tests.
 
 The browser integration tests use controlled API responses to exercise login, protected navigation, administrator activity, unauthorized management responses, and native cross-tab synchronization.
 
-Complete end-to-end testing against the authenticated appliance daemon remains pending.
+The integrated HTTPS browser suite exercises the actual appliance
+daemon, verified TLS transport, browser login, secure cookie handling,
+persistent sessions, protected navigation, cross-tab synchronization,
+logout, and revoked-token rejection.
+
+The isolated authentication browser suite additionally exercises
+controlled authentication failures and frontend behavior.
+
+Integrated browser testing requires Linux, Chromium, and isolated
+NSS certificate trust tooling.
+
+See the web console documentation for execution instructions.
 
 ## Related Documentation
 

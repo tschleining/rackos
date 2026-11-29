@@ -12,10 +12,6 @@ import {
   useApplianceVersion,
 } from "../hooks/useAppliance";
 
-import {
-  authenticationEnabled,
-} from "../app/services";
-
 export function SystemPage() {
   const version = useApplianceVersion();
 
@@ -128,19 +124,11 @@ export function SystemPage() {
 
               <div className="flex justify-between gap-4 py-3">
                 <dt className="text-rack-muted">
-                  Console authentication
+                  Administrator authentication
                 </dt>
 
-                <dd
-                  className={
-                    authenticationEnabled
-                      ? "text-rack-success"
-                      : "text-rack-warning"
-                  }
-                >
-                  {authenticationEnabled
-                    ? "Enabled"
-                    : "Disabled"}
+                <dd className="text-rack-success">
+                  Required
                 </dd>
               </div>
 
@@ -165,10 +153,11 @@ export function SystemPage() {
               </div>
             </dl>
 
-            <p className="mt-5 text-sm leading-relaxed text-rack-warning">
-              {authenticationEnabled
-                ? "Administrator authentication is enabled in this console build. Management access must also be enforced by the appliance."
-                : "Administrator authentication is not enforced by the current appliance configuration. Do not expose this console to untrusted networks."}
+            <p className="mt-5 text-sm leading-relaxed text-rack-muted">
+              Protected management access requires a valid
+              administrator session and HTTPS. Remote management,
+              reverse proxy deployment, and port forwarding
+              remain unsupported.
             </p>
         </section>
       </div>

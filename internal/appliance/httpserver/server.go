@@ -59,6 +59,9 @@ func NewWithManagement(
 // NewWithManagementInventory creates the appliance
 // management HTTP server with optional inventory
 // and performance APIs.
+//
+// This legacy constructor remains temporarily
+// available during authentication integration.
 func NewWithManagementInventory(
 	addr string,
 	version string,
@@ -75,10 +78,25 @@ func NewWithManagementInventory(
 		inventoryRepository,
 	)
 
+	return newManagementServer(
+		addr,
+		protectLocalManagement(handler),
+	)
+}
+
+// newManagementServer applies the shared network
+// resource limits to a management HTTP server.
+//
+// The supplied handler must already enforce the
+// appropriate management security middleware.
+func newManagementServer(
+	addr string,
+	handler http.Handler,
+) *http.Server {
 	return &http.Server{
 		Addr: addr,
 
-		Handler: protectLocalManagement(handler),
+		Handler: handler,
 
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

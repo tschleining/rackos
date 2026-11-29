@@ -2,13 +2,12 @@
 import {
   expect,
   test,
-} from "@playwright/test";
+} from "./authenticated";
 
 test(
   "management console uses verified HTTPS",
   async ({ page, request }) => {
     test.skip(
-      process.env.RACKOS_E2E_HTTPS !== "true",
       "Requires the isolated HTTPS test launcher",
     );
 
