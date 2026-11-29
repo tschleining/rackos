@@ -60,6 +60,10 @@ cmd/
   rackos-agent/         # Host monitoring agent
   rackosctl/            # Administrative CLI
 
+docker/
+  ci/
+    Dockerfile          # Reusable Linux validation environment
+
 internal/
   appliance/
     admin/              # Administrator accounts and credential persistence
@@ -105,6 +109,7 @@ web/
         pages/          # Application routes and page components
         styles/         # Application styling
       test/             # Frontend unit and component tests
+      e2e/              # Integrated HTTPS browser tests
       e2e-auth/         # Isolated authentication browser tests
       index.html
       package.json
@@ -122,6 +127,8 @@ web/
 
 scripts/
   build-appliance.sh    # Integrated appliance build
+  test-ci-container.sh  # Container-side validation runner
+  test-ci-local.sh      # Host-side Docker CI launcher
   test-console-https.sh # Isolated authenticated HTTPS browser tests
 
 docs/
@@ -130,6 +137,7 @@ docs/
   device-administration.md
   hardware-inventory.md
   inventory-storage.md
+  local-ci.md
   management-api.md
   management-authentication.md
   performance-metrics.md
@@ -439,6 +447,8 @@ for storage report interpretation.
 
 #### Validation
 
+Native backend validation:
+
 ```bash
 go mod verify
 go vet ./...
@@ -446,9 +456,55 @@ go test -race -count=1 ./...
 go build ./...
 ```
 
-See the documentation directory for agent enrollment,
-device administration, protocol details, and
-historical performance storage.
+#### Local Linux CI
+
+RackOS provides an isolated Docker-based Linux validation environment for backend, frontend, and authenticated browser testing.
+
+Review and stage intended repository changes before running local CI.
+
+Run complete validation:
+
+```bash
+./scripts/test-ci-local.sh all
+```
+
+Individual validation modes:
+
+```bash
+./scripts/test-ci-local.sh backend
+./scripts/test-ci-local.sh frontend
+./scripts/test-ci-local.sh browser
+```
+
+Native ARM64 validation on Apple Silicon:
+
+```bash
+RACKOS_CI_PLATFORM=linux/arm64 \
+  ./scripts/test-ci-local.sh backend
+```
+
+Run validation with fresh dependency and compilation caches:
+
+```bash
+RACKOS_CI_NO_CACHE=1 \
+  ./scripts/test-ci-local.sh all
+```
+
+Remove persistent validation caches:
+
+```bash
+./scripts/test-ci-local.sh clean-cache
+```
+
+Local CI validates the staged Git repository snapshot without mounting the host working directory or accessing live appliance data.
+
+AMD64 complete validation is recommended before opening or updating a pull request.
+
+See [Local Continuous Integration](docs/local-ci.md) for requirements, validation modes, caching, isolation, and troubleshooting.
+
+GitHub Actions remains responsible for final pull request validation.
+
+See the documentation directory for agent enrollment, device administration, protocol details, and historical performance storage.
 
 
 ### Security
