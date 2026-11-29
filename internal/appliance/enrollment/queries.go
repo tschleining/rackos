@@ -73,8 +73,8 @@ type EnrollmentPage struct {
 // Explicitly exclude all invitation and credential
 // information from administrative query results.
 //
-// Expiration is evaluated using one appliance-clock
-// value for each query.
+// Expiration is evaluated using a persistent enrollment
+// clock observation shared by all repository instances.
 //
 // Rejected and completed enrollments remain terminal
 // regardless of their original expiration deadline.
@@ -147,97 +147,109 @@ func (r *PendingRepository) ListEnrollments(
 		}
 	}
 
-	statement := enrollmentViewCTE +
-		"SELECT " + enrollmentViewColumns +
-		" FROM enrollment_view WHERE 1 = 1"
+	return withEnrollmentClock(
+		ctx,
+		r.db,
+		r.now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (EnrollmentPage, error) {
+			statement := enrollmentViewCTE +
+				"SELECT " + enrollmentViewColumns +
+				" FROM enrollment_view WHERE 1 = 1"
 
-	args := []any{
-		r.now().UnixMilli(),
-	}
+			args := []any{
+				clock.effectiveMillis,
+			}
 
-	if query.State != "" {
-		statement += " AND state = ?"
+			if query.State != "" {
+				statement += " AND state = ?"
 
-		args = append(
-			args,
-			string(query.State),
-		)
-	}
+				args = append(
+					args,
+					string(query.State),
+				)
+			}
 
-	if query.After != nil {
-		statement += `
-			AND (created_at, id) < (?, ?)
+			if query.After != nil {
+				statement += `
+				AND (created_at, id) < (?, ?)
+			`
+
+				args = append(
+					args,
+					query.After.CreatedAtMillis,
+					query.After.ID,
+				)
+			}
+
+			statement += `
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?
 		`
 
-		args = append(
-			args,
-			query.After.CreatedAtMillis,
-			query.After.ID,
-		)
-	}
+			// Fetch one additional record to determine whether
+			// another page exists without performing a count.
+			args = append(args, limit+1)
 
-	statement += `
-		ORDER BY created_at DESC, id DESC
-		LIMIT ?
-	`
-
-	// Fetch one additional record to determine whether
-	// another page exists without performing a count.
-	args = append(args, limit+1)
-
-	rows, err := r.db.QueryContext(
-		ctx,
-		statement,
-		args...,
-	)
-
-	if err != nil {
-		return EnrollmentPage{}, fmt.Errorf(
-			"list enrollment requests: %w", err,
-		)
-	}
-	defer rows.Close()
-
-	items := make(
-		[]EnrollmentView,
-		0,
-		limit+1,
-	)
-
-	for rows.Next() {
-		record, err := scanEnrollmentView(rows)
-
-		if err != nil {
-			return EnrollmentPage{}, fmt.Errorf(
-				"read enrollment request: %w", err,
+			rows, err := tx.QueryContext(
+				ctx,
+				statement,
+				args...,
 			)
-		}
 
-		items = append(items, record)
-	}
+			if err != nil {
+				return EnrollmentPage{}, fmt.Errorf(
+					"list enrollment requests: %w", err,
+				)
+			}
+			defer rows.Close()
 
-	if err := rows.Err(); err != nil {
-		return EnrollmentPage{}, fmt.Errorf(
-			"iterate enrollment requests: %w", err,
-		)
-	}
+			items := make(
+				[]EnrollmentView,
+				0,
+				limit+1,
+			)
 
-	page := EnrollmentPage{
-		Items: items,
-	}
+			for rows.Next() {
+				record, err := scanEnrollmentView(rows)
 
-	if len(items) > limit {
-		page.Items = items[:limit]
+				if err != nil {
+					return EnrollmentPage{}, fmt.Errorf(
+						"read enrollment request: %w", err,
+					)
+				}
 
-		last := page.Items[len(page.Items)-1]
+				items = append(items, record)
+			}
 
-		page.NextCursor = &EnrollmentCursor{
-			CreatedAtMillis: last.CreatedAt.UnixMilli(),
-			ID:              last.ID,
-		}
-	}
+			if err := rows.Err(); err != nil {
+				return EnrollmentPage{}, fmt.Errorf(
+					"iterate enrollment requests: %w", err,
+				)
+			}
 
-	return page, nil
+			page := EnrollmentPage{
+				Items: items,
+			}
+
+			if len(items) > limit {
+				page.Items = items[:limit]
+
+				last := page.Items[len(page.Items)-1]
+
+				page.NextCursor = &EnrollmentCursor{
+					CreatedAtMillis: last.CreatedAt.UnixMilli(),
+					ID:              last.ID,
+				}
+			}
+
+			return page, nil
+		},
+	)
+
 }
 
 // GetEnrollment retrieves one administrative enrollment
@@ -253,28 +265,40 @@ func (r *PendingRepository) GetEnrollment(
 		return EnrollmentView{}, ErrInvalidEnrollmentQuery
 	}
 
-	row := r.db.QueryRowContext(
+	return withEnrollmentClock(
 		ctx,
-		enrollmentViewCTE+
-			"SELECT "+enrollmentViewColumns+
-			" FROM enrollment_view WHERE id = ?",
-		r.now().UnixMilli(),
-		id,
+		r.db,
+		r.now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (EnrollmentView, error) {
+			row := tx.QueryRowContext(
+				ctx,
+				enrollmentViewCTE+
+					"SELECT "+enrollmentViewColumns+
+					" FROM enrollment_view WHERE id = ?",
+				clock.effectiveMillis,
+				id,
+			)
+
+			record, err := scanEnrollmentView(row)
+
+			if errors.Is(err, sql.ErrNoRows) {
+				return EnrollmentView{}, ErrEnrollmentNotFound
+			}
+
+			if err != nil {
+				return EnrollmentView{}, fmt.Errorf(
+					"get enrollment request: %w", err,
+				)
+			}
+
+			return record, nil
+		},
 	)
 
-	record, err := scanEnrollmentView(row)
-
-	if errors.Is(err, sql.ErrNoRows) {
-		return EnrollmentView{}, ErrEnrollmentNotFound
-	}
-
-	if err != nil {
-		return EnrollmentView{}, fmt.Errorf(
-			"get enrollment request: %w", err,
-		)
-	}
-
-	return record, nil
 }
 
 func validEnrollmentQueryState(value PendingState) bool {

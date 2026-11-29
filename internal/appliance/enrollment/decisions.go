@@ -28,51 +28,43 @@ func (r *PendingRepository) Decide(
 	requestID string,
 	decision PendingState,
 ) (PendingEnrollment, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"begin enrollment decision: %w", err,
-		)
-	}
-	defer tx.Rollback()
-
-	result, err := r.DecideTx(
+	return withEnrollmentMutation(
 		ctx,
-		tx,
-		administratorID,
-		requestID,
-		decision,
+		r.db,
+		r.now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock *clockObservation,
+		) (PendingEnrollment, error) {
+			return r.decideAt(
+				ctx,
+				tx,
+				clock,
+				administratorID,
+				requestID,
+				decision,
+			)
+		},
 	)
-
-	if err != nil {
-		return PendingEnrollment{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"commit enrollment decision: %w", err,
-		)
-	}
-
-	return result, nil
 }
 
-// DecideTx applies an enrollment decision within an existing
-// transaction.
+// decideAt applies a decision within an existing
+// clock-observing operation savepoint.
 //
-// The caller must authenticate the administrator before
-// calling this method and must roll back on any error.
-//
-// The administrator's current enabled status is independently
-// enforced by the state update.
-func (r *PendingRepository) DecideTx(
+// The caller must authenticate the administrator.
+// The state update independently enforces the
+// administrator's current enabled status.
+func (r *PendingRepository) decideAt(
 	ctx context.Context,
 	tx *sql.Tx,
+	clock *clockObservation,
 	administratorID string,
 	requestID string,
 	decision PendingState,
 ) (PendingEnrollment, error) {
 	if tx == nil ||
+		clock == nil ||
 		!admin.IsValidID(administratorID) ||
 		!pendingIDPattern.MatchString(requestID) {
 		return PendingEnrollment{}, ErrInvalidDecision
@@ -91,24 +83,13 @@ func (r *PendingRepository) DecideTx(
 		return PendingEnrollment{}, ErrInvalidDecision
 	}
 
-	// Acquire the SQLite write transaction before evaluating
-	// the enrollment deadline. This prevents another writer
-	// from changing the record between the check and update.
-	_, err := tx.ExecContext(
-		ctx,
-		`UPDATE pending_enrollments
-		 SET state = state
-		 WHERE id = ?`,
-		requestID,
-	)
-
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"lock enrollment decision: %w", err,
-		)
+	// The enrollment clock helper already holds
+	// the SQLite writer lock.
+	if clock.rolledBack() {
+		return PendingEnrollment{}, ErrDecisionUnavailable
 	}
 
-	now := r.now().UnixMilli()
+	now := clock.wallMillis
 
 	result, err := tx.ExecContext(
 		ctx,
@@ -172,6 +153,18 @@ func (r *PendingRepository) DecideTx(
 
 	if err != nil {
 		return PendingEnrollment{}, err
+	}
+
+	// Recheck after the state update and audit write.
+	// If the deadline elapsed, the operation
+	// savepoint rolls back both changes.
+	if err := clock.refresh(ctx, tx, r.now); err != nil {
+		return PendingEnrollment{}, err
+	}
+
+	if clock.rolledBack() ||
+		clock.effectiveMillis >= record.enrollment.ExpiresAt.UnixMilli() {
+		return PendingEnrollment{}, ErrDecisionUnavailable
 	}
 
 	return record.enrollment, nil

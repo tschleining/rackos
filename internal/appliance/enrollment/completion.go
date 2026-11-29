@@ -44,183 +44,177 @@ func (r *PendingRepository) Complete(
 		return PendingEnrollment{}, ErrPendingUnauthenticated
 	}
 
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"begin enrollment completion: %w", err,
-		)
-	}
-	defer tx.Rollback()
-
-	// Acquire the write transaction before reading
-	// enrollment state or evaluating its deadline.
-	_, err = tx.ExecContext(
+	return withEnrollmentMutation(
 		ctx,
-		`UPDATE pending_enrollments
-		 SET state = state
-		 WHERE id = ?`,
-		requestID,
-	)
+		r.db,
+		r.now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock *clockObservation,
+		) (PendingEnrollment, error) {
+			record, err := loadPendingRecord(
+				ctx, tx, requestID,
+			)
 
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"lock enrollment completion: %w", err,
-		)
-	}
-
-	record, err := loadPendingRecord(
-		ctx, tx, requestID,
-	)
-
-	if errors.Is(err, sql.ErrNoRows) {
-		return PendingEnrollment{}, ErrPendingUnauthenticated
-	}
-
-	if err != nil {
-		return PendingEnrollment{}, err
-	}
-
-	if subtle.ConstantTimeCompare(
-		record.pendingHash, hash[:],
-	) != 1 {
-		return PendingEnrollment{}, ErrPendingUnauthenticated
-	}
-
-	result := record.enrollment
-
-	// A completed request is handled separately from
-	// first-time credential activation.
-	if result.State == StateCompleted {
-		if err := credentials.Authenticate(
-			ctx,
-			tx,
-			result.CompletedDeviceID,
-			agentToken,
-		); err != nil {
-			if errors.Is(
-				err, credentials.ErrUnauthenticated,
-			) {
-				return PendingEnrollment{},
-					ErrCompletionUnavailable
+			if errors.Is(err, sql.ErrNoRows) {
+				return PendingEnrollment{}, ErrPendingUnauthenticated
 			}
 
-			return PendingEnrollment{}, fmt.Errorf(
-				"authenticate completed enrollment: %w", err,
+			if err != nil {
+				return PendingEnrollment{}, err
+			}
+
+			if subtle.ConstantTimeCompare(
+				record.pendingHash, hash[:],
+			) != 1 {
+				return PendingEnrollment{}, ErrPendingUnauthenticated
+			}
+
+			result := record.enrollment
+
+			// A completed request is handled separately from
+			// first-time credential activation.
+			if result.State == StateCompleted {
+				if err := credentials.Authenticate(
+					ctx,
+					tx,
+					result.CompletedDeviceID,
+					agentToken,
+				); err != nil {
+					if errors.Is(
+						err, credentials.ErrUnauthenticated,
+					) {
+						return PendingEnrollment{},
+							ErrCompletionUnavailable
+					}
+
+					return PendingEnrollment{}, fmt.Errorf(
+						"authenticate completed enrollment: %w", err,
+					)
+				}
+
+				return result, nil
+			}
+
+			now := clock.wallTime()
+
+			result = effectiveState(
+				result,
+				clock.effectiveTime(),
 			)
-		}
 
-		if err := tx.Commit(); err != nil {
-			return PendingEnrollment{}, fmt.Errorf(
-				"commit completion retry: %w", err,
+			if clock.rolledBack() ||
+				result.State != StateApproved ||
+				result.DecisionAt == nil ||
+				now.UnixMilli() < result.DecisionAt.UnixMilli() {
+				return PendingEnrollment{}, ErrCompletionUnavailable
+			}
+
+			deviceID, err := newCompletionDeviceID()
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"generate completed device identity: %w", err,
+				)
+			}
+
+			deviceRepository := devices.NewRepository(r.db).
+				WithTx(tx)
+
+			_, err = deviceRepository.Create(
+				ctx,
+				deviceID,
+				result.Device,
 			)
-		}
 
-		return result, nil
-	}
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"register approved device: %w", err,
+				)
+			}
 
-	now := r.now()
+			err = credentials.Activate(
+				ctx,
+				tx,
+				deviceID,
+				agentToken,
+			)
 
-	result = effectiveState(result, now)
+			if err != nil {
+				if errors.Is(
+					err, credentials.ErrUnauthenticated,
+				) || errors.Is(
+					err, credentials.ErrCredentialConflict,
+				) {
+					return PendingEnrollment{},
+						ErrInvalidMonitoringCredential
+				}
 
-	if result.State != StateApproved ||
-		result.DecisionAt == nil ||
-		now.UnixMilli() < result.DecisionAt.UnixMilli() {
-		return PendingEnrollment{}, ErrCompletionUnavailable
-	}
+				return PendingEnrollment{}, fmt.Errorf(
+					"activate approved agent credential: %w", err,
+				)
+			}
 
-	deviceID, err := newCompletionDeviceID()
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"generate completed device identity: %w", err,
-		)
-	}
+			// Device and credential writes may take time.
+			// Sample the clock again before completing
+			// enrollment and publishing the registration.
+			if err := clock.refresh(ctx, tx, r.now); err != nil {
+				return PendingEnrollment{}, err
+			}
 
-	deviceRepository := devices.NewRepository(r.db).
-		WithTx(tx)
+			if clock.rolledBack() ||
+				clock.effectiveMillis >= result.ExpiresAt.UnixMilli() {
+				return PendingEnrollment{}, ErrCompletionUnavailable
+			}
 
-	_, err = deviceRepository.Create(
-		ctx,
-		deviceID,
-		result.Device,
+			now = clock.wallTime()
+
+			update, err := tx.ExecContext(
+				ctx,
+				`UPDATE pending_enrollments
+				 SET state = 'completed',
+				     completed_device_id = ?,
+				     completed_at = ?
+				 WHERE id = ?
+				   AND state = 'approved'
+				   AND decision_at <= ?
+				   AND expires_at > ?`,
+				deviceID,
+				now.UnixMilli(),
+				requestID,
+				now.UnixMilli(),
+				now.UnixMilli(),
+			)
+
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"mark enrollment completed: %w", err,
+				)
+			}
+
+			affected, err := update.RowsAffected()
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"read enrollment completion result: %w", err,
+				)
+			}
+
+			if affected != 1 {
+				return PendingEnrollment{}, ErrCompletionUnavailable
+			}
+
+			completed, err := loadPendingRecord(
+				ctx, tx, requestID,
+			)
+
+			if err != nil {
+				return PendingEnrollment{}, err
+			}
+
+			return completed.enrollment, nil
+		},
 	)
 
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"register approved device: %w", err,
-		)
-	}
-
-	err = credentials.Activate(
-		ctx,
-		tx,
-		deviceID,
-		agentToken,
-	)
-
-	if err != nil {
-		if errors.Is(
-			err, credentials.ErrUnauthenticated,
-		) || errors.Is(
-			err, credentials.ErrCredentialConflict,
-		) {
-			return PendingEnrollment{},
-				ErrInvalidMonitoringCredential
-		}
-
-		return PendingEnrollment{}, fmt.Errorf(
-			"activate approved agent credential: %w", err,
-		)
-	}
-
-	update, err := tx.ExecContext(
-		ctx,
-		`UPDATE pending_enrollments
-		 SET state = 'completed',
-		     completed_device_id = ?,
-		     completed_at = ?
-		 WHERE id = ?
-		   AND state = 'approved'
-		   AND decision_at <= ?
-		   AND expires_at > ?`,
-		deviceID,
-		now.UnixMilli(),
-		requestID,
-		now.UnixMilli(),
-		now.UnixMilli(),
-	)
-
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"mark enrollment completed: %w", err,
-		)
-	}
-
-	affected, err := update.RowsAffected()
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"read enrollment completion result: %w", err,
-		)
-	}
-
-	if affected != 1 {
-		return PendingEnrollment{}, ErrCompletionUnavailable
-	}
-
-	completed, err := loadPendingRecord(
-		ctx, tx, requestID,
-	)
-
-	if err != nil {
-		return PendingEnrollment{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"commit enrollment completion: %w", err,
-		)
-	}
-
-	return completed.enrollment, nil
 }
 
 func newCompletionDeviceID() (string, error) {

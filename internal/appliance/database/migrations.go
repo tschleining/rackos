@@ -285,6 +285,9 @@ var migrations = []string{
 
 	// Migration 011: Enrollment decision audit events.
 	migration011EnrollmentAudit,
+
+	// Migration 012: Enrollment clock.
+	migration012EnrollmentClock,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

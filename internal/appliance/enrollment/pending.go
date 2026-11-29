@@ -125,140 +125,136 @@ func (r *PendingRepository) Submit(
 		return PendingEnrollment{}, err
 	}
 
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"begin pending enrollment: %w", err,
-		)
-	}
-	defer tx.Rollback()
-
-	// Attempt the invitation update first. This acquires
-	// SQLite's write transaction before reading records.
-	err = Consume(ctx, tx, request.InvitationToken)
-
-	if errors.Is(err, ErrInvalidToken) {
-		// A consumed invitation may represent an identical
-		// submission whose original response was lost.
-		existing, lookupErr := loadPendingRecord(
-			ctx, tx, request.ID,
-		)
-
-		if errors.Is(lookupErr, sql.ErrNoRows) {
-			return PendingEnrollment{}, ErrInvalidToken
-		}
-
-		if lookupErr != nil {
-			return PendingEnrollment{}, lookupErr
-		}
-
-		if subtle.ConstantTimeCompare(
-			existing.pendingHash, hash[:],
-		) != 1 ||
-			subtle.ConstantTimeCompare(
-				existing.invitationHash, invitationHash[:],
-			) != 1 ||
-			existing.enrollment.Device != request.Device {
-			return PendingEnrollment{}, ErrInvalidToken
-		}
-
-		if err := tx.Commit(); err != nil {
-			return PendingEnrollment{}, fmt.Errorf(
-				"commit enrollment retry: %w", err,
+	return withEnrollmentClock(
+		ctx,
+		r.db,
+		r.now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (PendingEnrollment, error) {
+			// The clock transaction already holds the writer lock.
+			err := consumeInvitationAt(
+				ctx,
+				tx,
+				invitationHash,
+				clock,
 			)
-		}
 
-		return effectiveState(
-			existing.enrollment, r.now(),
-		), nil
-	}
+			if errors.Is(err, ErrInvalidToken) {
+				// A consumed invitation may represent an identical
+				// submission whose original response was lost.
+				existing, lookupErr := loadPendingRecord(
+					ctx, tx, request.ID,
+				)
 
-	if err != nil {
-		return PendingEnrollment{}, err
-	}
+				if errors.Is(lookupErr, sql.ErrNoRows) {
+					return PendingEnrollment{}, ErrInvalidToken
+				}
 
-	var invitationID string
-	var createdAt int64
+				if lookupErr != nil {
+					return PendingEnrollment{}, lookupErr
+				}
 
-	err = tx.QueryRowContext(
-		ctx,
-		`SELECT id, used_at
-		 FROM enrollment_tokens
-		 WHERE token_hash = ?`,
-		invitationHash[:],
-	).Scan(&invitationID, &createdAt)
+				if subtle.ConstantTimeCompare(
+					existing.pendingHash, hash[:],
+				) != 1 ||
+					subtle.ConstantTimeCompare(
+						existing.invitationHash, invitationHash[:],
+					) != 1 ||
+					existing.enrollment.Device != request.Device {
+					return PendingEnrollment{}, ErrInvalidToken
+				}
 
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"load consumed invitation: %w", err,
-		)
-	}
+				return effectiveState(
+					existing.enrollment, clock.effectiveTime(),
+				), nil
+			}
 
-	created := time.UnixMilli(createdAt).UTC()
-	expires := created.Add(PendingTTL)
+			if err != nil {
+				return PendingEnrollment{}, err
+			}
 
-	result, err := tx.ExecContext(
-		ctx,
-		`INSERT INTO pending_enrollments (
-			id,
-			invitation_id,
-			pending_token_hash,
-			hostname,
-			os,
-			architecture,
-			agent_version,
-			state,
-			created_at,
-			expires_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT DO NOTHING`,
-		request.ID,
-		invitationID,
-		hash[:],
-		request.Device.Hostname,
-		request.Device.OS,
-		request.Device.Architecture,
-		request.Device.AgentVersion,
-		StatePending,
-		created.UnixMilli(),
-		expires.UnixMilli(),
+			var invitationID string
+			var createdAt int64
+
+			err = tx.QueryRowContext(
+				ctx,
+				`SELECT id, used_at
+			 FROM enrollment_tokens
+			 WHERE token_hash = ?`,
+				invitationHash[:],
+			).Scan(&invitationID, &createdAt)
+
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"load consumed invitation: %w", err,
+				)
+			}
+
+			created := time.UnixMilli(createdAt).UTC()
+			expires := created.Add(PendingTTL)
+
+			result, err := tx.ExecContext(
+				ctx,
+				`INSERT INTO pending_enrollments (
+				id,
+				invitation_id,
+				pending_token_hash,
+				hostname,
+				os,
+				architecture,
+				agent_version,
+				state,
+				created_at,
+				expires_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT DO NOTHING`,
+				request.ID,
+				invitationID,
+				hash[:],
+				request.Device.Hostname,
+				request.Device.OS,
+				request.Device.Architecture,
+				request.Device.AgentVersion,
+				StatePending,
+				created.UnixMilli(),
+				expires.UnixMilli(),
+			)
+
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"create pending enrollment: %w", err,
+				)
+			}
+
+			affected, err := result.RowsAffected()
+			if err != nil {
+				return PendingEnrollment{}, fmt.Errorf(
+					"read pending enrollment result: %w", err,
+				)
+			}
+
+			if affected != 1 {
+				// The deferred rollback also restores the invitation.
+				return PendingEnrollment{}, ErrInvalidPendingRequest
+			}
+
+			return effectiveState(
+				PendingEnrollment{
+					ID:           request.ID,
+					InvitationID: invitationID,
+					Device:       request.Device,
+					State:        StatePending,
+					CreatedAt:    created,
+					ExpiresAt:    expires,
+				},
+				clock.effectiveTime(),
+			), nil
+		},
 	)
 
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"create pending enrollment: %w", err,
-		)
-	}
-
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"read pending enrollment result: %w", err,
-		)
-	}
-
-	if affected != 1 {
-		// The deferred rollback also restores the invitation.
-		return PendingEnrollment{}, ErrInvalidPendingRequest
-	}
-
-	if err := tx.Commit(); err != nil {
-		return PendingEnrollment{}, fmt.Errorf(
-			"commit pending enrollment: %w", err,
-		)
-	}
-
-	return effectiveState(
-		PendingEnrollment{
-			ID:           request.ID,
-			InvitationID: invitationID,
-			Device:       request.Device,
-			State:        StatePending,
-			CreatedAt:    created,
-			ExpiresAt:    expires,
-		},
-		r.now(),
-	), nil
 }
 
 // Status authenticates a pending credential independently
@@ -277,25 +273,37 @@ func (r *PendingRepository) Status(
 		return PendingEnrollment{}, ErrPendingUnauthenticated
 	}
 
-	record, err := loadPendingRecord(ctx, r.db, id)
+	return withEnrollmentClock(
+		ctx,
+		r.db,
+		r.now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (PendingEnrollment, error) {
+			record, err := loadPendingRecord(ctx, tx, id)
 
-	if errors.Is(err, sql.ErrNoRows) {
-		return PendingEnrollment{}, ErrPendingUnauthenticated
-	}
+			if errors.Is(err, sql.ErrNoRows) {
+				return PendingEnrollment{}, ErrPendingUnauthenticated
+			}
 
-	if err != nil {
-		return PendingEnrollment{}, err
-	}
+			if err != nil {
+				return PendingEnrollment{}, err
+			}
 
-	if subtle.ConstantTimeCompare(
-		record.pendingHash, hash[:],
-	) != 1 {
-		return PendingEnrollment{}, ErrPendingUnauthenticated
-	}
+			if subtle.ConstantTimeCompare(
+				record.pendingHash, hash[:],
+			) != 1 {
+				return PendingEnrollment{}, ErrPendingUnauthenticated
+			}
 
-	return effectiveState(
-		record.enrollment, r.now(),
-	), nil
+			return effectiveState(
+				record.enrollment, clock.effectiveTime(),
+			), nil
+		},
+	)
+
 }
 
 func effectiveState(

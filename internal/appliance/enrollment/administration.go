@@ -79,6 +79,7 @@ func (r *AdministrativeRepository) DecideEnrollment(
 	}
 
 	var result EnrollmentView
+	var decisionErr error
 
 	err := r.sessions.WithAuthenticatedWrite(
 		ctx,
@@ -111,19 +112,43 @@ func (r *AdministrativeRepository) DecideEnrollment(
 				return ErrEnrollmentNotFound
 			}
 
-			// DecideTx already enforces enrollment
-			// state, deadline, administrator status
-			// and transactional audit recording.
-			record, err := r.pending.DecideTx(
-				ctx,
-				tx,
-				current.AdministratorID,
-				requestID,
-				decision,
-			)
+			// Observe the enrollment clock inside the
+			// existing session-authorized transaction.
+			//
+			// A successfully rolled-back decision failure
+			// must not discard the clock observation.
+			record, operationErr, transactionErr :=
+				runEnrollmentOperation(
+					ctx,
+					tx,
+					r.pending.now,
+					func(
+						ctx context.Context,
+						tx *sql.Tx,
+						clock *clockObservation,
+					) (PendingEnrollment, error) {
+						return r.pending.decideAt(
+							ctx,
+							tx,
+							clock,
+							current.AdministratorID,
+							requestID,
+							decision,
+						)
+					},
+				)
 
-			if err != nil {
-				return err
+			if transactionErr != nil {
+				return transactionErr
+			}
+
+			if operationErr != nil {
+				// No decision or audit changes remain.
+				// Allow the session wrapper to revalidate
+				// authorization and commit the watermark.
+				decisionErr = operationErr
+
+				return nil
 			}
 
 			// Return only the management-safe fields.
@@ -153,6 +178,12 @@ func (r *AdministrativeRepository) DecideEnrollment(
 		// Never return a successful decision result
 		// when the transaction failed to commit.
 		return EnrollmentView{}, err
+	}
+
+	// Return the decision failure only after the
+	// enclosing session transaction has completed.
+	if decisionErr != nil {
+		return EnrollmentView{}, decisionErr
 	}
 
 	return result, nil
