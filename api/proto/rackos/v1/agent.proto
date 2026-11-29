@@ -12,7 +12,13 @@ option go_package = "github.com/tschleining/rackos/api/proto/rackos/v1;rackosv1"
 // AgentService manages communication between
 // RackOS appliances and monitoring agents.
 service AgentService {
+  // Legacy immediate enrollment.
   rpc Enroll(EnrollRequest) returns (EnrollResponse);
+
+  rpc SubmitEnrollment(SubmitEnrollmentRequest) returns (EnrollmentStatusResponse);
+  rpc GetEnrollmentStatus(GetEnrollmentStatusRequest) returns (EnrollmentStatusResponse);
+  rpc CompleteEnrollment(CompleteEnrollmentRequest) returns (CompleteEnrollmentResponse);
+
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
   rpc ReportInventory(ReportInventoryRequest) returns (ReportInventoryResponse);
   rpc ReportPerformance(ReportPerformanceRequest) returns (ReportPerformanceResponse);
@@ -36,6 +42,70 @@ message EnrollResponse {
   uint32 heartbeat_interval_seconds = 3;
   string agent_token = 4;
 }
+
+enum EnrollmentState {
+  ENROLLMENT_STATE_UNSPECIFIED = 0;
+  ENROLLMENT_STATE_PENDING = 1;
+  ENROLLMENT_STATE_APPROVED = 2;
+  ENROLLMENT_STATE_REJECTED = 3;
+  ENROLLMENT_STATE_EXPIRED = 4;
+  ENROLLMENT_STATE_COMPLETED = 5;
+}
+
+// SubmitEnrollmentRequest creates a pending enrollment.
+//
+// The invitation credential is supplied through
+// authorization metadata.
+//
+// The agent must persist the request identity and
+// pending credential before submitting the request.
+message SubmitEnrollmentRequest {
+  string request_id = 1;
+  string pending_token = 2;
+  DeviceInfo device = 3;
+}
+
+// GetEnrollmentStatusRequest retrieves enrollment status.
+//
+// The pending credential is supplied through
+// authorization metadata.
+message GetEnrollmentStatusRequest {
+  string request_id = 1;
+}
+
+// EnrollmentStatusResponse contains the effective
+// enrollment state without disclosing credentials.
+message EnrollmentStatusResponse {
+  string request_id = 1;
+  string installation_id = 2;
+  EnrollmentState state = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+// CompleteEnrollmentRequest activates an approved
+// enrollment using an agent-generated credential.
+//
+// The pending credential is supplied through
+// authorization metadata.
+//
+// The proposed monitoring credential must be securely
+// persisted by the agent before completion is attempted.
+message CompleteEnrollmentRequest {
+  string request_id = 1;
+  string agent_token = 2;
+}
+
+// CompleteEnrollmentResponse acknowledges successful
+// registration and monitoring credential activation.
+//
+// The monitoring credential is never echoed.
+message CompleteEnrollmentResponse {
+  string request_id = 1;
+  string device_id = 2;
+  string installation_id = 3;
+  uint32 heartbeat_interval_seconds = 4;
+}
+
 
 message HeartbeatRequest {
   string device_id = 1;

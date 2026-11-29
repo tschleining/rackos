@@ -15,7 +15,23 @@ import type {
   PerformanceRecord,
 } from "./index";
 
+import type {
+  Enrollment,
+  EnrollmentID,
+  EnrollmentListResponse,
+  EnrollmentQuery,
+} from "./enrollment";
+
 import { APIError } from "./errors";
+
+import {
+  isEnrollment,
+  isEnrollmentCursor,
+  isEnrollmentID,
+  isEnrollmentPage,
+  isEnrollmentState,
+  MAX_ENROLLMENT_LIMIT,
+} from "./enrollment-validation";
 
 import {
   isAdministratorSession,
@@ -71,6 +87,7 @@ type ResponseGuard<T> = (value: unknown, status: number) => value is T;
 interface RequestPolicy {
   method?: "GET" | "POST";
   authentication?: boolean;
+  protectedManagement?: boolean;
   body?: string;
 }
 
@@ -110,28 +127,45 @@ function buildHistoryQuery(query: PerformanceHistoryQuery): string {
 
   if (query.from !== undefined) {
     fromMillis = timestampMillis(query.from, true);
+
     if (fromMillis === null) {
       throw invalidRequest("Invalid history lower time bound");
     }
+
     parameters.set("from", query.from);
   }
 
   if (query.to !== undefined) {
     toMillis = timestampMillis(query.to, true);
+
     if (toMillis === null) {
       throw invalidRequest("Invalid history upper time bound");
     }
+
     parameters.set("to", query.to);
   }
 
-  if (fromMillis !== null && toMillis !== null && fromMillis >= toMillis) {
-    throw invalidRequest("History lower bound must precede upper bound");
+  if (
+    fromMillis !== null &&
+    toMillis !== null &&
+    fromMillis >= toMillis
+  ) {
+    throw invalidRequest(
+      "History lower bound must precede upper bound",
+    );
   }
 
   if (query.limit !== undefined) {
-    if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > MAX_HISTORY_LIMIT) {
-      throw invalidRequest("History page limit must be between 1 and 25");
+    if (
+      !Number.isInteger(query.limit) ||
+      query.limit < 1 ||
+      query.limit > MAX_HISTORY_LIMIT
+    ) {
+      throw invalidRequest(
+        "History page limit must be between 1 and 25",
+      );
     }
+
     parameters.set("limit", String(query.limit));
   }
 
@@ -139,14 +173,71 @@ function buildHistoryQuery(query: PerformanceHistoryQuery): string {
     if (!isHistoryCursor(query.cursor)) {
       throw invalidRequest("Invalid history cursor");
     }
+
     parameters.set("cursor", query.cursor);
   }
 
   const encoded = parameters.toString();
+
   return encoded ? `?${encoded}` : "";
 }
 
-function isMissingMeasurement(error: unknown, expectedMessage: string): boolean {
+function enrollmentPath(
+  enrollmentID: EnrollmentID,
+): string {
+  if (!isEnrollmentID(enrollmentID)) {
+    throw invalidRequest("Invalid enrollment ID");
+  }
+
+  return `/api/v1/enrollments/${enrollmentID}`;
+}
+
+function buildEnrollmentQuery(
+  query: EnrollmentQuery,
+): string {
+  const parameters = new URLSearchParams();
+
+  if (query.state !== undefined) {
+    if (!isEnrollmentState(query.state)) {
+      throw invalidRequest("Invalid enrollment state");
+    }
+
+    parameters.set("state", query.state);
+  }
+
+  if (query.limit !== undefined) {
+    if (
+      !Number.isInteger(query.limit) ||
+      query.limit < 1 ||
+      query.limit > MAX_ENROLLMENT_LIMIT
+    ) {
+      throw invalidRequest(
+        "Enrollment page limit must be between 1 and 100",
+      );
+    }
+
+    parameters.set("limit", String(query.limit));
+  }
+
+  if (query.cursor !== undefined) {
+    if (!isEnrollmentCursor(query.cursor)) {
+      throw invalidRequest(
+        "Invalid enrollment continuation cursor",
+      );
+    }
+
+    parameters.set("cursor", query.cursor);
+  }
+
+  const encoded = parameters.toString();
+
+  return encoded ? `?${encoded}` : "";
+}
+
+function isMissingMeasurement(
+  error: unknown,
+  expectedMessage: string,
+): boolean {
   return (
     error instanceof APIError &&
     error.kind === "http" &&
@@ -164,7 +255,9 @@ function isPublicManagementPath(path: string): boolean {
 }
 
 /** Authentication observers must not replace the original request error. */
-function notifyManagementUnauthorized(notify: (() => void) | undefined): void {
+function notifyManagementUnauthorized(
+  notify: (() => void) | undefined,
+): void {
   try {
     notify?.();
   } catch {
@@ -181,25 +274,42 @@ export class RackOSAPIClient {
   private readonly fetcher: typeof fetch;
   private readonly timeoutMs: number;
   private readonly authenticatedManagement: boolean;
-  private readonly captureManagementUnauthorized: APIClientOptions["captureManagementUnauthorized"];
+  private readonly captureManagementUnauthorized:
+    APIClientOptions["captureManagementUnauthorized"];
 
   constructor(options: APIClientOptions = {}) {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000) {
-      throw invalidRequest("Request timeout must be between 1 and 60000 milliseconds");
+    if (
+      !Number.isInteger(timeoutMs) ||
+      timeoutMs < 1 ||
+      timeoutMs > 60000
+    ) {
+      throw invalidRequest(
+        "Request timeout must be between 1 and 60000 milliseconds",
+      );
     }
 
     this.timeoutMs = timeoutMs;
-    this.authenticatedManagement = options.authenticatedManagement === true;
-    this.captureManagementUnauthorized = options.captureManagementUnauthorized;
-    this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
+
+    this.authenticatedManagement =
+      options.authenticatedManagement === true;
+
+    this.captureManagementUnauthorized =
+      options.captureManagementUnauthorized;
+
+    this.fetcher =
+      options.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
   /**
-   * Execute and validate a same-origin request. Cancellation and timeout
-   * protection remain active until the response body is consumed.
-   * Authentication mutations are never automatically retried.
+   * Execute and validate a same-origin request.
+   *
+   * Cancellation and timeout protection remain active
+   * until the response body is consumed.
+   *
+   * Administrative mutations are never automatically
+   * retried.
    */
   private async request<T>(
     path: string,
@@ -211,36 +321,62 @@ export class RackOSAPIClient {
     const callerSignal = options.signal;
 
     if (callerSignal?.aborted) {
-      throw new APIError("cancelled", "Request cancelled");
+      throw new APIError(
+        "cancelled",
+        "Request cancelled",
+      );
     }
 
-    const authenticated = policy.authentication === true;
-    const includeCredentials = authenticated || this.authenticatedManagement;
+    const authenticated =
+      policy.authentication === true;
 
-    // Do not transmit credentials through a plaintext browser origin.
-    // The backend independently enforces HTTPS.
+    const protectedManagement =
+      policy.protectedManagement === true;
+
+    const includeCredentials =
+      authenticated ||
+      protectedManagement ||
+      this.authenticatedManagement;
+
+    // Do not transmit credentials through a plaintext
+    // browser origin. The backend independently
+    // enforces HTTPS.
     if (
       includeCredentials &&
       typeof window !== "undefined" &&
       window.location.protocol !== "https:"
     ) {
-      throw invalidRequest("Administrator authentication requires HTTPS");
+      throw invalidRequest(
+        "Administrator authentication requires HTTPS",
+      );
     }
 
     let notifyUnauthorized: (() => void) | undefined;
 
-    if (this.authenticatedManagement && !authenticated && !isPublicManagementPath(path)) {
+    if (
+      (this.authenticatedManagement || protectedManagement) &&
+      !authenticated &&
+      !isPublicManagementPath(path)
+    ) {
       try {
-        notifyUnauthorized = this.captureManagementUnauthorized?.();
+        notifyUnauthorized =
+          this.captureManagementUnauthorized?.();
       } catch {
-        // Observer failures must not interfere with management requests.
+        // Observer failures must not interfere with
+        // management requests.
       }
     }
 
     const method = policy.method ?? "GET";
-    const headers: Record<string, string> = { Accept: "application/json" };
 
-    if (authenticated && method === "POST") {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+
+    if (
+      (authenticated || protectedManagement) &&
+      method === "POST"
+    ) {
       headers["X-RackOS-CSRF"] = "1";
     }
 
@@ -249,21 +385,39 @@ export class RackOSAPIClient {
     }
 
     const controller = new AbortController();
-    const cancelRequest = () => controller.abort("cancelled");
 
-    callerSignal?.addEventListener("abort", cancelRequest, { once: true });
+    const cancelRequest = () =>
+      controller.abort("cancelled");
 
-    const timeout = setTimeout(() => controller.abort("timeout"), this.timeoutMs);
+    callerSignal?.addEventListener(
+      "abort",
+      cancelRequest,
+      { once: true },
+    );
+
+    const timeout = setTimeout(
+      () => controller.abort("timeout"),
+      this.timeoutMs,
+    );
 
     try {
       const response = await this.fetcher(path, {
         method,
         headers,
-        ...(policy.body !== undefined ? { body: policy.body } : {}),
+
+        ...(policy.body !== undefined
+          ? { body: policy.body }
+          : {}),
+
         mode: "same-origin",
-        credentials: includeCredentials ? "same-origin" : "omit",
+
+        credentials: includeCredentials
+          ? "same-origin"
+          : "omit",
+
         cache: "no-store",
         redirect: "error",
+
         signal: controller.signal,
       });
 
@@ -274,6 +428,7 @@ export class RackOSAPIClient {
         .toLowerCase();
 
       const body = await response.text();
+
       controller.signal.throwIfAborted();
 
       let data: unknown;
@@ -284,29 +439,41 @@ export class RackOSAPIClient {
         try {
           data = JSON.parse(body);
         } catch {
-          // Malformed JSON is handled by response validation.
+          // Malformed JSON is handled by
+          // response validation.
         }
       }
 
       if (!acceptedStatuses.includes(response.status)) {
         if (response.status === 401) {
-          notifyManagementUnauthorized(notifyUnauthorized);
+          notifyManagementUnauthorized(
+            notifyUnauthorized,
+          );
         }
 
-        // Authentication errors must not retain arbitrary server details.
-        const serverMessage = !authenticated && isErrorResponse(data)
-          ? data.error
-          : null;
+        // Authentication and enrollment errors must
+        // not retain arbitrary server details.
+        const serverMessage =
+          !authenticated &&
+          !protectedManagement &&
+          isErrorResponse(data)
+            ? data.error
+            : null;
 
-        const retryAfterSeconds = response.status === 429
-          ? parseRetryAfter(response.headers.get("Retry-After"))
-          : null;
+        const retryAfterSeconds =
+          response.status === 429
+            ? parseRetryAfter(
+                response.headers.get("Retry-After"),
+              )
+            : null;
 
         throw new APIError(
           "http",
+
           authenticated
             ? `Authentication request failed (HTTP ${response.status})`
             : `Management request failed (HTTP ${response.status})`,
+
           response.status,
           serverMessage,
           retryAfterSeconds,
@@ -316,7 +483,11 @@ export class RackOSAPIClient {
       if (!validate(data, response.status)) {
         throw new APIError(
           "invalid-response",
-          authenticated ? "Invalid authentication API response" : "Invalid management API response",
+
+          authenticated
+            ? "Invalid authentication API response"
+            : "Invalid management API response",
+
           response.status,
         );
       }
@@ -327,123 +498,333 @@ export class RackOSAPIClient {
         if (controller.signal.reason === "timeout") {
           throw new APIError(
             "timeout",
-            authenticated ? "Authentication request timed out" : "Management request timed out",
+
+            authenticated
+              ? "Authentication request timed out"
+              : "Management request timed out",
           );
         }
-        throw new APIError("cancelled", "Request cancelled");
+
+        throw new APIError(
+          "cancelled",
+          "Request cancelled",
+        );
       }
 
       if (error instanceof APIError) {
         throw error;
       }
 
-      throw new APIError("network", "Unable to communicate with the RackOS appliance");
+      throw new APIError(
+        "network",
+        "Unable to communicate with the RackOS appliance",
+      );
     } finally {
       clearTimeout(timeout);
-      callerSignal?.removeEventListener("abort", cancelRequest);
+
+      callerSignal?.removeEventListener(
+        "abort",
+        cancelRequest,
+      );
     }
   }
 
   // Administrator authentication
 
-  login(credentials: LoginCredentials, options: RequestOptions = {}): Promise<AdministratorSession> {
-    return this.request("/api/v1/auth/login", isAdministratorSession, options, [200], {
-      method: "POST",
-      authentication: true,
-      body: JSON.stringify({ username: credentials.username, password: credentials.password }),
-    });
+  login(
+    credentials: LoginCredentials,
+    options: RequestOptions = {},
+  ): Promise<AdministratorSession> {
+    return this.request(
+      "/api/v1/auth/login",
+      isAdministratorSession,
+      options,
+      [200],
+      {
+        method: "POST",
+        authentication: true,
+
+        body: JSON.stringify({
+          username: credentials.username,
+          password: credentials.password,
+        }),
+      },
+    );
   }
 
-  async logout(options: RequestOptions = {}): Promise<void> {
-    await this.request("/api/v1/auth/logout", (value): value is undefined => value === undefined, options, [204], {
-      method: "POST",
-      authentication: true,
-    });
+  async logout(
+    options: RequestOptions = {},
+  ): Promise<void> {
+    await this.request(
+      "/api/v1/auth/logout",
+      (value): value is undefined =>
+        value === undefined,
+      options,
+      [204],
+      {
+        method: "POST",
+        authentication: true,
+      },
+    );
   }
 
-  getSession(options: RequestOptions = {}): Promise<AdministratorSession> {
-    return this.request("/api/v1/auth/session", isAdministratorSession, options, [200], {
-      authentication: true,
-    });
+  getSession(
+    options: RequestOptions = {},
+  ): Promise<AdministratorSession> {
+    return this.request(
+      "/api/v1/auth/session",
+      isAdministratorSession,
+      options,
+      [200],
+      {
+        authentication: true,
+      },
+    );
   }
 
-  recordActivity(options: RequestOptions = {}): Promise<AdministratorSession> {
-    return this.request("/api/v1/auth/activity", isAdministratorSession, options, [200], {
-      method: "POST",
-      authentication: true,
-    });
+  recordActivity(
+    options: RequestOptions = {},
+  ): Promise<AdministratorSession> {
+    return this.request(
+      "/api/v1/auth/activity",
+      isAdministratorSession,
+      options,
+      [200],
+      {
+        method: "POST",
+        authentication: true,
+      },
+    );
   }
 
   // Appliance information
 
-  getHealth(options: RequestOptions = {}): Promise<ApplianceHealthResponse> {
-    return this.request("/healthz", isHealthResponse, options);
+  getHealth(
+    options: RequestOptions = {},
+  ): Promise<ApplianceHealthResponse> {
+    return this.request(
+      "/healthz",
+      isHealthResponse,
+      options,
+    );
   }
 
-  getReadiness(options: RequestOptions = {}): Promise<ApplianceReadinessResponse> {
+  getReadiness(
+    options: RequestOptions = {},
+  ): Promise<ApplianceReadinessResponse> {
     return this.request(
       "/readyz",
+
       (value, status): value is ApplianceReadinessResponse =>
         isReadinessResponse(value) &&
-        ((status === 200 && value.status === "ready") ||
-          (status === 503 && value.status === "not_ready")),
+        (
+          (status === 200 && value.status === "ready") ||
+          (status === 503 && value.status === "not_ready")
+        ),
+
       options,
       [200, 503],
     );
   }
 
-  getVersion(options: RequestOptions = {}): Promise<ApplianceVersionResponse> {
-    return this.request("/api/v1/version", isVersionResponse, options);
+  getVersion(
+    options: RequestOptions = {},
+  ): Promise<ApplianceVersionResponse> {
+    return this.request(
+      "/api/v1/version",
+      isVersionResponse,
+      options,
+    );
+  }
+
+  // Administrative enrollment
+
+  async getEnrollments(
+    query: EnrollmentQuery = {},
+    options: RequestOptions = {},
+  ): Promise<EnrollmentListResponse> {
+    // Preserve the requested filter and cursor while
+    // the asynchronous network operation is running.
+    const requested = { ...query };
+
+    const queryString =
+      buildEnrollmentQuery(requested);
+
+    return this.request(
+      "/api/v1/enrollments" + queryString,
+
+      (value): value is EnrollmentListResponse =>
+        isEnrollmentPage(value, requested),
+
+      options,
+      [200],
+      {
+        protectedManagement: true,
+      },
+    );
+  }
+
+  async getEnrollment(
+    enrollmentID: EnrollmentID,
+    options: RequestOptions = {},
+  ): Promise<Enrollment> {
+    return this.request(
+      enrollmentPath(enrollmentID),
+
+      (value): value is Enrollment =>
+        isEnrollment(value) &&
+        value.id === enrollmentID,
+
+      options,
+      [200],
+      {
+        protectedManagement: true,
+      },
+    );
+  }
+
+  approveEnrollment(
+    enrollmentID: EnrollmentID,
+    options: RequestOptions = {},
+  ): Promise<Enrollment> {
+    return this.decideEnrollment(
+      enrollmentID,
+      "approve",
+      options,
+    );
+  }
+
+  rejectEnrollment(
+    enrollmentID: EnrollmentID,
+    options: RequestOptions = {},
+  ): Promise<Enrollment> {
+    return this.decideEnrollment(
+      enrollmentID,
+      "reject",
+      options,
+    );
+  }
+
+  private async decideEnrollment(
+    enrollmentID: EnrollmentID,
+    action: "approve" | "reject",
+    options: RequestOptions,
+  ): Promise<Enrollment> {
+    const expectedState =
+      action === "approve"
+        ? "approved"
+        : "rejected";
+
+    return this.request(
+      `${enrollmentPath(enrollmentID)}/${action}`,
+
+      (value): value is Enrollment =>
+        isEnrollment(value) &&
+        value.id === enrollmentID &&
+        value.state === expectedState,
+
+      options,
+      [200],
+      {
+        method: "POST",
+        protectedManagement: true,
+      },
+    );
   }
 
   // Registered devices
 
-  getDevices(options: RequestOptions = {}): Promise<DeviceListResponse> {
-    return this.request("/api/v1/devices", isDeviceList, options);
+  getDevices(
+    options: RequestOptions = {},
+  ): Promise<DeviceListResponse> {
+    return this.request(
+      "/api/v1/devices",
+      isDeviceList,
+      options,
+    );
   }
 
-  getDeviceSummary(options: RequestOptions = {}): Promise<DeviceSummaryResponse> {
-    return this.request("/api/v1/devices/summary", isDeviceSummary, options);
+  getDeviceSummary(
+    options: RequestOptions = {},
+  ): Promise<DeviceSummaryResponse> {
+    return this.request(
+      "/api/v1/devices/summary",
+      isDeviceSummary,
+      options,
+    );
   }
 
-  async getDevice(deviceID: DeviceID, options: RequestOptions = {}): Promise<Device> {
+  async getDevice(
+    deviceID: DeviceID,
+    options: RequestOptions = {},
+  ): Promise<Device> {
     return this.request(
       devicePath(deviceID),
-      (value): value is Device => isDevice(value) && value.id === deviceID,
+
+      (value): value is Device =>
+        isDevice(value) &&
+        value.id === deviceID,
+
       options,
     );
   }
 
   // Hardware inventory
 
-  async getInventory(deviceID: DeviceID, options: RequestOptions = {}): Promise<HardwareInventory | null> {
+  async getInventory(
+    deviceID: DeviceID,
+    options: RequestOptions = {},
+  ): Promise<HardwareInventory | null> {
     try {
       return await this.request(
         `${devicePath(deviceID)}/inventory`,
-        (value): value is HardwareInventory => isHardwareInventory(value) && value.device_id === deviceID,
+
+        (value): value is HardwareInventory =>
+          isHardwareInventory(value) &&
+          value.device_id === deviceID,
+
         options,
       );
     } catch (error) {
-      if (isMissingMeasurement(error, "no inventory snapshot found")) {
+      if (
+        isMissingMeasurement(
+          error,
+          "no inventory snapshot found",
+        )
+      ) {
         return null;
       }
+
       throw error;
     }
   }
 
   // Latest performance
 
-  async getLatestPerformance(deviceID: DeviceID, options: RequestOptions = {}): Promise<PerformanceRecord | null> {
+  async getLatestPerformance(
+    deviceID: DeviceID,
+    options: RequestOptions = {},
+  ): Promise<PerformanceRecord | null> {
     try {
       return await this.request(
         `${devicePath(deviceID)}/performance/latest`,
-        (value): value is PerformanceRecord => isPerformanceRecord(value) && value.device_id === deviceID,
+
+        (value): value is PerformanceRecord =>
+          isPerformanceRecord(value) &&
+          value.device_id === deviceID,
+
         options,
       );
     } catch (error) {
-      if (isMissingMeasurement(error, "no performance samples found")) {
+      if (
+        isMissingMeasurement(
+          error,
+          "no performance samples found",
+        )
+      ) {
         return null;
       }
+
       throw error;
     }
   }
@@ -455,21 +836,31 @@ export class RackOSAPIClient {
     query: PerformanceHistoryQuery = {},
     options: RequestOptions = {},
   ): Promise<PerformanceHistoryResponse> {
-    const path = `${devicePath(deviceID)}/performance/history`;
+    const path =
+      `${devicePath(deviceID)}/performance/history`;
+
     const queryString = buildHistoryQuery(query);
-    const limit = query.limit ?? DEFAULT_HISTORY_LIMIT;
+
+    const limit =
+      query.limit ?? DEFAULT_HISTORY_LIMIT;
 
     return this.request(
       path + queryString,
+
       (value): value is PerformanceHistoryResponse =>
-        isPerformanceHistory(value) && value.device_id === deviceID && value.count <= limit,
+        isPerformanceHistory(value) &&
+        value.device_id === deviceID &&
+        value.count <= limit,
+
       options,
     );
   }
 
   /**
-   * Retrieve a bounded number of historical pages. Preserve API ordering and
-   * deduplicate samples without converting timestamps or counters.
+   * Retrieve a bounded number of historical pages.
+   *
+   * Preserve API ordering and deduplicate samples
+   * without converting timestamps or counters.
    */
   async getPerformanceHistoryRange(
     deviceID: DeviceID,
@@ -478,35 +869,60 @@ export class RackOSAPIClient {
   ): Promise<PerformanceHistoryRange> {
     validateDeviceID(deviceID);
 
-    const maxPages = options.maxPages ?? DEFAULT_HISTORY_PAGES;
+    const maxPages =
+      options.maxPages ?? DEFAULT_HISTORY_PAGES;
 
-    if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > MAX_HISTORY_PAGES) {
-      throw invalidRequest("History page budget must be between 1 and 10");
+    if (
+      !Number.isInteger(maxPages) ||
+      maxPages < 1 ||
+      maxPages > MAX_HISTORY_PAGES
+    ) {
+      throw invalidRequest(
+        "History page budget must be between 1 and 10",
+      );
     }
 
-    const baseQuery: PerformanceHistoryQuery = { limit: query.limit ?? MAX_HISTORY_LIMIT };
+    const baseQuery: PerformanceHistoryQuery = {
+      limit: query.limit ?? MAX_HISTORY_LIMIT,
+    };
 
     if (query.from !== undefined) {
       baseQuery.from = query.from;
     }
+
     if (query.to !== undefined) {
       baseQuery.to = query.to;
     }
 
     const samples: PerformanceRecord[] = [];
+
     const seenSamples = new Set<string>();
     const seenCursors = new Set<string>();
+
     let pagesFetched = 0;
+
     let nextCursor: HistoryCursor | null = null;
 
-    for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
-      const pageQuery: PerformanceHistoryQuery = { ...baseQuery };
+    for (
+      let pageNumber = 0;
+      pageNumber < maxPages;
+      pageNumber++
+    ) {
+      const pageQuery: PerformanceHistoryQuery = {
+        ...baseQuery,
+      };
 
       if (nextCursor !== null) {
         pageQuery.cursor = nextCursor;
       }
 
-      const page = await this.getPerformanceHistory(deviceID, pageQuery, options);
+      const page =
+        await this.getPerformanceHistory(
+          deviceID,
+          pageQuery,
+          options,
+        );
+
       pagesFetched++;
 
       for (const sample of page.samples) {
@@ -517,16 +933,26 @@ export class RackOSAPIClient {
       }
 
       nextCursor = page.next_cursor;
+
       if (nextCursor === null) {
         break;
       }
 
       if (seenCursors.has(nextCursor)) {
-        throw new APIError("invalid-response", "Repeated historical continuation cursor");
+        throw new APIError(
+          "invalid-response",
+          "Repeated historical continuation cursor",
+        );
       }
+
       seenCursors.add(nextCursor);
     }
 
-    return { samples, pagesFetched, hasMore: nextCursor !== null, nextCursor };
+    return {
+      samples,
+      pagesFetched,
+      hasMore: nextCursor !== null,
+      nextCursor,
+    };
   }
 }

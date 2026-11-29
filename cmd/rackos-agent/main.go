@@ -9,13 +9,10 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/tschleining/rackos/internal/agent/client"
 	"github.com/tschleining/rackos/internal/agent/state"
-
-	"google.golang.org/grpc/status"
 )
 
 const version = "0.1.0-dev"
@@ -70,8 +67,7 @@ func run(
 		return nil
 	}
 
-	if args[0] == "version" ||
-		args[0] == "--version" {
+	if args[0] == "version" || args[0] == "--version" {
 		fmt.Fprintln(stdout, version)
 		return nil
 	}
@@ -82,7 +78,7 @@ func run(
 		if len(args) == 2 &&
 			(args[1] == "--help" || args[1] == "-h") {
 			fmt.Fprintln(stdout, "Usage: rackos-agent inventory")
-			fmt.Fprintln(stdout, "")
+			fmt.Fprintln(stdout)
 			fmt.Fprintln(stdout, "Collect local system and hardware inventory.")
 			return nil
 		}
@@ -143,6 +139,7 @@ func run(
 
 	var address *string
 	var caPath *string
+	var resume *bool
 	var debug *bool
 
 	switch command {
@@ -157,6 +154,12 @@ func run(
 			"ca",
 			"",
 			"trusted appliance CA certificate",
+		)
+
+		resume = flags.Bool(
+			"resume",
+			false,
+			"resume an existing pending enrollment",
 		)
 
 	case "run":
@@ -187,11 +190,29 @@ func run(
 
 	switch command {
 	case "enroll":
+		if *resume {
+			var conflictingFlag bool
+
+			flags.Visit(func(f *flag.Flag) {
+				if f.Name == "address" ||
+					f.Name == "ca" {
+					conflictingFlag = true
+				}
+			})
+
+			if conflictingFlag {
+				return errors.New(
+					"--resume cannot be combined with --address or --ca",
+				)
+			}
+		}
+
 		return enroll(
 			ctx,
 			*stateDir,
 			*address,
 			*caPath,
+			*resume,
 			stdin,
 			logger,
 		)
@@ -219,101 +240,13 @@ func run(
 	return nil
 }
 
-func enroll(
-	ctx context.Context,
-	stateDir string,
-	address string,
-	caPath string,
-	stdin io.Reader,
-	logger *slog.Logger,
-) error {
-	if caPath == "" {
-		return errors.New("trusted CA file is required")
-	}
-
-	if err := state.Prepare(stateDir); err != nil {
-		return err
-	}
-
-	caPEM, err := os.ReadFile(caPath)
-	if err != nil {
-		return fmt.Errorf("read trusted CA: %w", err)
-	}
-
-	connection, err := client.New(address, caPEM)
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
-
-	logger.Info(
-		"Reading enrollment token from standard input",
-	)
-
-	data, err := io.ReadAll(
-		io.LimitReader(stdin, 257),
-	)
-	if err != nil {
-		return errors.New("read enrollment token")
-	}
-
-	if len(data) > 256 {
-		return errors.New("enrollment token is too long")
-	}
-
-	token := strings.TrimSpace(string(data))
-
-	if !strings.HasPrefix(token, "rackos_enroll_") {
-		return errors.New("invalid enrollment token format")
-	}
-
-	response, err := connection.Enroll(
-		ctx,
-		token,
-		version,
-	)
-	if err != nil {
-		return fmt.Errorf(
-			"enrollment RPC failed: %s",
-			status.Code(err),
-		)
-	}
-
-	saved := state.State{
-		ApplianceAddress:         address,
-		CAPEM:                    string(caPEM),
-		InstallationID:           response.GetInstallationId(),
-		DeviceID:                 response.GetDeviceId(),
-		AgentToken:               response.GetAgentToken(),
-		HeartbeatIntervalSeconds: response.GetHeartbeatIntervalSeconds(),
-	}
-
-	if err := state.Save(stateDir, saved); err != nil {
-		return fmt.Errorf(
-			"enrollment succeeded remotely but local state could not be saved; administrator recovery required: %w",
-			err,
-		)
-	}
-
-	logger.Info(
-		"Agent enrollment successful",
-		"device_id", saved.DeviceID,
-		"installation_id", saved.InstallationID,
-		"appliance", saved.ApplianceAddress,
-		"heartbeat_interval_seconds",
-		saved.HeartbeatIntervalSeconds,
-	)
-
-	return nil
-}
-
 func runAgent(
 	ctx context.Context,
 	stateDir string,
 	addressOverride string,
 	logger *slog.Logger,
 ) error {
-	saved, err := state.Load(stateDir)
+	saved, err := loadMonitoringState(stateDir)
 	if err != nil {
 		return err
 	}
@@ -328,6 +261,7 @@ func runAgent(
 		address,
 		[]byte(saved.CAPEM),
 	)
+
 	if err != nil {
 		return err
 	}
@@ -359,23 +293,32 @@ func runAgent(
 
 func printUsage(w io.Writer) {
 	fmt.Fprint(w, `RackOS monitoring agent
-	fmt.Fprintln(stdout, "  rackos-agent metrics")
 
 Usage:
   rackos-agent help
   rackos-agent version
   rackos-agent inventory
+  rackos-agent metrics
   rackos-agent enroll --address HOST:PORT --ca FILE [--state-dir DIR]
+  rackos-agent enroll --resume [--state-dir DIR]
   rackos-agent run [--state-dir DIR] [--address HOST:PORT] [--debug]
 
-The inventory command collects local system and hardware
-information without requiring enrollment or an appliance
-connection.
+The inventory and metrics commands collect local system
+information without requiring enrollment.
 
 Enrollment tokens are read from standard input.
-Agent credentials are stored in the local agent state directory.
 
-The optional run address overrides the stored appliance address
-for the current execution without modifying agent state.
+New enrollments require explicit administrator approval.
+Enrollment state is securely persisted before submission.
+
+If enrollment is interrupted, use enroll --resume.
+Resuming uses the original stored appliance address,
+trusted CA, request identity, and credentials.
+
+The run command requires completed enrollment state.
+
+The optional run address overrides the stored appliance
+address for the current execution without modifying
+agent state.
 `)
 }

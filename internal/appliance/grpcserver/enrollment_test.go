@@ -16,6 +16,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/devices"
 	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/pki"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -126,73 +127,103 @@ func TestLiveAgentEnrollment(t *testing.T) {
 		)
 	}
 
-	// Reject enrollment without credentials.
+	// Legacy immediate enrollment must be disabled
+	// even when no authorization is supplied.
 	_, err = client.Enroll(ctx, request)
 
-	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("expected authentication rejection: %v", err)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf(
+			"legacy enrollment was not disabled: %v",
+			err,
+		)
 	}
 
-	// Issue a legitimate enrollment invitation.
 	invitation, err := enrollment.Issue(
 		ctx, db, enrollment.DefaultTTL,
 	)
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	enrollCtx := withToken(invitation.Token)
 
-	// Invalid device information must not consume the token.
-	_, err = client.Enroll(
-		enrollCtx,
-		&rackosv1.EnrollRequest{},
-	)
+	// A valid invitation must not bypass approval.
+	for _, legacyRequest := range []*rackosv1.EnrollRequest{
+		request,
+		{},
+	} {
+		response, err := client.Enroll(
+			enrollCtx,
+			legacyRequest,
+		)
 
-	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("expected invalid argument: %v", err)
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf(
+				"legacy enrollment bypass was not rejected: %v",
+				err,
+			)
+		}
+
+		if response != nil {
+			t.Fatal("legacy enrollment returned credentials")
+		}
 	}
 
-	// Simulate a failure when issuing the agent credential.
-	_, err = db.ExecContext(ctx, `
-		CREATE TRIGGER test_credential_failure
-		BEFORE INSERT ON agent_credentials
-		BEGIN
-			SELECT RAISE(ABORT, 'test failure');
-		END;
-	`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Rejected legacy requests must not consume the
+	// invitation or modify enrollment-related tables.
+	var count int
 
-	_, err = client.Enroll(enrollCtx, request)
-
-	if status.Code(err) != codes.Internal {
-		t.Fatalf("expected enrollment failure: %v", err)
-	}
-
-	list, err := repo.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(list) != 0 {
-		t.Fatal("failed enrollment left an orphaned device")
-	}
-
-	_, err = db.ExecContext(
+	err = db.QueryRowContext(
 		ctx,
-		"DROP TRIGGER test_credential_failure",
-	)
+		`SELECT COUNT(*)
+		 FROM enrollment_tokens
+		 WHERE id = ?
+		   AND used_at IS NULL
+		   AND revoked_at IS NULL`,
+		invitation.ID,
+	).Scan(&count)
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// The same token must still work after rollback.
-	response, err := client.Enroll(enrollCtx, request)
-	if err != nil {
-		t.Fatal(err)
+	if count != 1 {
+		t.Fatal("legacy enrollment consumed invitation")
 	}
+
+	for _, table := range []string{
+		"devices",
+		"agent_credentials",
+		"pending_enrollments",
+	} {
+		err := db.QueryRowContext(
+			ctx,
+			"SELECT COUNT(*) FROM "+table,
+		).Scan(&count)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if count != 0 {
+			t.Fatalf(
+				"legacy enrollment modified %s",
+				table,
+			)
+		}
+	}
+
+	// The original invitation remains usable through
+	// the legitimate approval-based enrollment flow.
+	response := testutil.EnrollApprovedWithInvitation(
+		t,
+		ctx,
+		db,
+		client,
+		request.GetDevice(),
+		invitation.Token,
+	)
 
 	deviceID := response.GetDeviceId()
 	agentToken := response.GetAgentToken()
@@ -210,6 +241,7 @@ func TestLiveAgentEnrollment(t *testing.T) {
 	}
 
 	device, err := repo.Get(ctx, deviceID)
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,11 +250,39 @@ func TestLiveAgentEnrollment(t *testing.T) {
 		t.Fatal("incorrect stored hostname")
 	}
 
-	// Reject enrollment token replay.
+	// The legacy RPC remains disabled after legitimate
+	// enrollment has consumed the invitation.
 	_, err = client.Enroll(enrollCtx, request)
 
-	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("consumed token accepted: %v", err)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf(
+			"legacy enrollment unexpectedly available: %v",
+			err,
+		)
+	}
+
+	list, err := repo.List(ctx)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(list) != 1 {
+		t.Fatal("unexpected registered device count")
+	}
+
+	err = db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*)
+		 FROM agent_credentials`,
+	).Scan(&count)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if count != 1 {
+		t.Fatal("unexpected registered credential count")
 	}
 
 	heartbeat := &rackosv1.HeartbeatRequest{

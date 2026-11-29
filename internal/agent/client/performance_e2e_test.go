@@ -18,11 +18,11 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/credentials"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
-	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/identity"
 	"github.com/tschleining/rackos/internal/appliance/performance"
 	"github.com/tschleining/rackos/internal/appliance/pki"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -218,23 +218,18 @@ func enrollPerformanceE2EAgent(
 ) state.State {
 	t.Helper()
 
-	invitation, err := enrollment.Issue(
-		ctx,
-		appliance.db,
-		enrollment.DefaultTTL,
-	)
+	info, err := LocalDeviceInfo("0.1.0-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	response, err := connection.Enroll(
+	response := testutil.EnrollApproved(
+		t,
 		ctx,
-		invitation.Token,
-		"0.1.0-test",
+		appliance.db,
+		connection.service,
+		info,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	saved := state.State{
 		ApplianceAddress: appliance.address,

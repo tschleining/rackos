@@ -16,11 +16,11 @@ import (
 	agentcredentials "github.com/tschleining/rackos/internal/appliance/credentials"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
-	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/identity"
 	"github.com/tschleining/rackos/internal/appliance/performance"
 	"github.com/tschleining/rackos/internal/appliance/pki"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -142,42 +142,21 @@ func TestPerformanceReportingIntegration(t *testing.T) {
 
 	enrollDevice := func(
 		hostname string,
-	) *rackosv1.EnrollResponse {
+	) *testutil.ApprovedEnrollment {
 		t.Helper()
 
-		issued, err := enrollment.Issue(
+		return testutil.EnrollApproved(
+			t,
 			ctx,
 			db,
-			15*time.Minute,
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		response, err := rpc.Enroll(
-			inventoryAuthContext(
-				ctx,
-				issued.Token,
-			),
-			&rackosv1.EnrollRequest{
-				Device: &rackosv1.DeviceInfo{
-					Hostname:     hostname,
-					Os:           "linux",
-					Architecture: "arm64",
-					AgentVersion: "0.1.0-test",
-				},
+			rpc,
+			&rackosv1.DeviceInfo{
+				Hostname:     hostname,
+				Os:           "linux",
+				Architecture: "arm64",
+				AgentVersion: "0.1.0-test",
 			},
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if response.GetDeviceId() == "" ||
-			response.GetAgentToken() == "" {
-			t.Fatal("incomplete enrollment response")
-		}
-
-		return response
 	}
 
 	first := enrollDevice(

@@ -19,10 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentService_Enroll_FullMethodName            = "/rackos.v1.AgentService/Enroll"
-	AgentService_Heartbeat_FullMethodName         = "/rackos.v1.AgentService/Heartbeat"
-	AgentService_ReportInventory_FullMethodName   = "/rackos.v1.AgentService/ReportInventory"
-	AgentService_ReportPerformance_FullMethodName = "/rackos.v1.AgentService/ReportPerformance"
+	AgentService_Enroll_FullMethodName              = "/rackos.v1.AgentService/Enroll"
+	AgentService_SubmitEnrollment_FullMethodName    = "/rackos.v1.AgentService/SubmitEnrollment"
+	AgentService_GetEnrollmentStatus_FullMethodName = "/rackos.v1.AgentService/GetEnrollmentStatus"
+	AgentService_CompleteEnrollment_FullMethodName  = "/rackos.v1.AgentService/CompleteEnrollment"
+	AgentService_Heartbeat_FullMethodName           = "/rackos.v1.AgentService/Heartbeat"
+	AgentService_ReportInventory_FullMethodName     = "/rackos.v1.AgentService/ReportInventory"
+	AgentService_ReportPerformance_FullMethodName   = "/rackos.v1.AgentService/ReportPerformance"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -32,7 +35,11 @@ const (
 // AgentService manages communication between
 // RackOS appliances and monitoring agents.
 type AgentServiceClient interface {
+	// Legacy immediate enrollment.
 	Enroll(ctx context.Context, in *EnrollRequest, opts ...grpc.CallOption) (*EnrollResponse, error)
+	SubmitEnrollment(ctx context.Context, in *SubmitEnrollmentRequest, opts ...grpc.CallOption) (*EnrollmentStatusResponse, error)
+	GetEnrollmentStatus(ctx context.Context, in *GetEnrollmentStatusRequest, opts ...grpc.CallOption) (*EnrollmentStatusResponse, error)
+	CompleteEnrollment(ctx context.Context, in *CompleteEnrollmentRequest, opts ...grpc.CallOption) (*CompleteEnrollmentResponse, error)
 	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
 	ReportInventory(ctx context.Context, in *ReportInventoryRequest, opts ...grpc.CallOption) (*ReportInventoryResponse, error)
 	ReportPerformance(ctx context.Context, in *ReportPerformanceRequest, opts ...grpc.CallOption) (*ReportPerformanceResponse, error)
@@ -50,6 +57,36 @@ func (c *agentServiceClient) Enroll(ctx context.Context, in *EnrollRequest, opts
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EnrollResponse)
 	err := c.cc.Invoke(ctx, AgentService_Enroll_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) SubmitEnrollment(ctx context.Context, in *SubmitEnrollmentRequest, opts ...grpc.CallOption) (*EnrollmentStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnrollmentStatusResponse)
+	err := c.cc.Invoke(ctx, AgentService_SubmitEnrollment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) GetEnrollmentStatus(ctx context.Context, in *GetEnrollmentStatusRequest, opts ...grpc.CallOption) (*EnrollmentStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnrollmentStatusResponse)
+	err := c.cc.Invoke(ctx, AgentService_GetEnrollmentStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) CompleteEnrollment(ctx context.Context, in *CompleteEnrollmentRequest, opts ...grpc.CallOption) (*CompleteEnrollmentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompleteEnrollmentResponse)
+	err := c.cc.Invoke(ctx, AgentService_CompleteEnrollment_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +130,11 @@ func (c *agentServiceClient) ReportPerformance(ctx context.Context, in *ReportPe
 // AgentService manages communication between
 // RackOS appliances and monitoring agents.
 type AgentServiceServer interface {
+	// Legacy immediate enrollment.
 	Enroll(context.Context, *EnrollRequest) (*EnrollResponse, error)
+	SubmitEnrollment(context.Context, *SubmitEnrollmentRequest) (*EnrollmentStatusResponse, error)
+	GetEnrollmentStatus(context.Context, *GetEnrollmentStatusRequest) (*EnrollmentStatusResponse, error)
+	CompleteEnrollment(context.Context, *CompleteEnrollmentRequest) (*CompleteEnrollmentResponse, error)
 	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)
 	ReportInventory(context.Context, *ReportInventoryRequest) (*ReportInventoryResponse, error)
 	ReportPerformance(context.Context, *ReportPerformanceRequest) (*ReportPerformanceResponse, error)
@@ -109,6 +150,15 @@ type UnimplementedAgentServiceServer struct{}
 
 func (UnimplementedAgentServiceServer) Enroll(context.Context, *EnrollRequest) (*EnrollResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Enroll not implemented")
+}
+func (UnimplementedAgentServiceServer) SubmitEnrollment(context.Context, *SubmitEnrollmentRequest) (*EnrollmentStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SubmitEnrollment not implemented")
+}
+func (UnimplementedAgentServiceServer) GetEnrollmentStatus(context.Context, *GetEnrollmentStatusRequest) (*EnrollmentStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetEnrollmentStatus not implemented")
+}
+func (UnimplementedAgentServiceServer) CompleteEnrollment(context.Context, *CompleteEnrollmentRequest) (*CompleteEnrollmentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompleteEnrollment not implemented")
 }
 func (UnimplementedAgentServiceServer) Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Heartbeat not implemented")
@@ -154,6 +204,60 @@ func _AgentService_Enroll_Handler(srv interface{}, ctx context.Context, dec func
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServiceServer).Enroll(ctx, req.(*EnrollRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_SubmitEnrollment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SubmitEnrollmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).SubmitEnrollment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_SubmitEnrollment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).SubmitEnrollment(ctx, req.(*SubmitEnrollmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_GetEnrollmentStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetEnrollmentStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).GetEnrollmentStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_GetEnrollmentStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).GetEnrollmentStatus(ctx, req.(*GetEnrollmentStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_CompleteEnrollment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompleteEnrollmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).CompleteEnrollment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_CompleteEnrollment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).CompleteEnrollment(ctx, req.(*CompleteEnrollmentRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -222,6 +326,18 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Enroll",
 			Handler:    _AgentService_Enroll_Handler,
+		},
+		{
+			MethodName: "SubmitEnrollment",
+			Handler:    _AgentService_SubmitEnrollment_Handler,
+		},
+		{
+			MethodName: "GetEnrollmentStatus",
+			Handler:    _AgentService_GetEnrollmentStatus_Handler,
+		},
+		{
+			MethodName: "CompleteEnrollment",
+			Handler:    _AgentService_CompleteEnrollment_Handler,
 		},
 		{
 			MethodName: "Heartbeat",

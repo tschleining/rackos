@@ -1,8 +1,8 @@
-
 import {
   LayoutDashboard,
   Server,
   Settings,
+  ShieldCheck,
 } from "lucide-react";
 
 import {
@@ -28,7 +28,6 @@ import {
   AdministratorControls,
 } from "../features/auth/AdministratorControls";
 
-
 const navigation = [
   {
     label: "Overview",
@@ -43,6 +42,12 @@ const navigation = [
     end: false,
   },
   {
+    label: "Enrollments",
+    path: "/enrollments",
+    icon: ShieldCheck,
+    end: false,
+  },
+  {
     label: "System",
     path: "/system",
     icon: Settings,
@@ -54,11 +59,8 @@ export function AppLayout() {
   const version = useApplianceVersion();
   const location = useLocation();
 
-  // Existing return statement follows.
-
   return (
     <div className="min-h-screen bg-rack-background text-rack-primary lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
-
       <a
         href="#main-content"
         className="sr-only z-50 rounded-md bg-rack-surface p-3 focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
@@ -67,7 +69,6 @@ export function AppLayout() {
       </a>
 
       <aside className="flex flex-col border-b border-rack-border bg-rack-surface lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-b-0">
-
         <div className="px-5 py-6">
           <Link
             to="/"
@@ -164,7 +165,7 @@ export function AppLayout() {
         >
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet />
-        </ErrorBoundary>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

@@ -18,19 +18,11 @@ var (
 	)
 )
 
-// NewAuthenticatedManagementServer constructs
-// the appliance management server using the
-// complete authenticated management router.
+// NewAuthenticatedManagementServer constructs an
+// authenticated management server without enrollment
+// management routes.
 //
-// Authentication endpoints and protected API
-// routes share one persistent session repository.
-//
-// The caller must also use that repository for
-// startup invalidation and session maintenance.
-//
-// The caller is responsible for configuring TLS,
-// attaching embedded console assets, and starting
-// the loopback-only management listener.
+// Retained for existing callers and regression tests.
 func NewAuthenticatedManagementServer(
 	addr string,
 	version string,
@@ -41,6 +33,39 @@ func NewAuthenticatedManagementServer(
 	administrators *admin.Repository,
 	sessions *session.Repository,
 ) (*http.Server, error) {
+	return NewAuthenticatedManagementServerWithEnrollment(
+		addr,
+		version,
+		check,
+		deviceRepository,
+		performanceRepository,
+		inventoryRepository,
+		administrators,
+		sessions,
+		nil,
+	)
+}
+
+// NewAuthenticatedManagementServerWithEnrollment
+// constructs the complete authenticated management
+// server with optional enrollment management routes.
+//
+// Authentication and protected management routes
+// share the same persistent session repository.
+//
+// The caller configures TLS, attaches console assets,
+// and starts the loopback-only management listener.
+func NewAuthenticatedManagementServerWithEnrollment(
+	addr string,
+	version string,
+	check ReadinessCheck,
+	deviceRepository DeviceReader,
+	performanceRepository PerformanceReader,
+	inventoryRepository InventoryReader,
+	administrators *admin.Repository,
+	sessions *session.Repository,
+	enrollmentRepository EnrollmentReader,
+) (*http.Server, error) {
 	if administrators == nil {
 		return nil, ErrAdministratorRepositoryRequired
 	}
@@ -49,7 +74,7 @@ func NewAuthenticatedManagementServer(
 		return nil, ErrSessionRepositoryRequired
 	}
 
-	handler := NewAuthenticatedManagementHandlerWithAuth(
+	handler := NewAuthenticatedManagementHandlerWithEnrollment(
 		version,
 		check,
 		deviceRepository,
@@ -57,6 +82,7 @@ func NewAuthenticatedManagementServer(
 		inventoryRepository,
 		administrators,
 		sessions,
+		enrollmentRepository,
 	)
 
 	return newManagementServer(

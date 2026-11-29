@@ -22,6 +22,64 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type EnrollmentState int32
+
+const (
+	EnrollmentState_ENROLLMENT_STATE_UNSPECIFIED EnrollmentState = 0
+	EnrollmentState_ENROLLMENT_STATE_PENDING     EnrollmentState = 1
+	EnrollmentState_ENROLLMENT_STATE_APPROVED    EnrollmentState = 2
+	EnrollmentState_ENROLLMENT_STATE_REJECTED    EnrollmentState = 3
+	EnrollmentState_ENROLLMENT_STATE_EXPIRED     EnrollmentState = 4
+	EnrollmentState_ENROLLMENT_STATE_COMPLETED   EnrollmentState = 5
+)
+
+// Enum value maps for EnrollmentState.
+var (
+	EnrollmentState_name = map[int32]string{
+		0: "ENROLLMENT_STATE_UNSPECIFIED",
+		1: "ENROLLMENT_STATE_PENDING",
+		2: "ENROLLMENT_STATE_APPROVED",
+		3: "ENROLLMENT_STATE_REJECTED",
+		4: "ENROLLMENT_STATE_EXPIRED",
+		5: "ENROLLMENT_STATE_COMPLETED",
+	}
+	EnrollmentState_value = map[string]int32{
+		"ENROLLMENT_STATE_UNSPECIFIED": 0,
+		"ENROLLMENT_STATE_PENDING":     1,
+		"ENROLLMENT_STATE_APPROVED":    2,
+		"ENROLLMENT_STATE_REJECTED":    3,
+		"ENROLLMENT_STATE_EXPIRED":     4,
+		"ENROLLMENT_STATE_COMPLETED":   5,
+	}
+)
+
+func (x EnrollmentState) Enum() *EnrollmentState {
+	p := new(EnrollmentState)
+	*p = x
+	return p
+}
+
+func (x EnrollmentState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EnrollmentState) Descriptor() protoreflect.EnumDescriptor {
+	return file_rackos_v1_agent_proto_enumTypes[0].Descriptor()
+}
+
+func (EnrollmentState) Type() protoreflect.EnumType {
+	return &file_rackos_v1_agent_proto_enumTypes[0]
+}
+
+func (x EnrollmentState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EnrollmentState.Descriptor instead.
+func (EnrollmentState) EnumDescriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{0}
+}
+
 type DeviceInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Hostname      string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
@@ -202,6 +260,323 @@ func (x *EnrollResponse) GetAgentToken() string {
 	return ""
 }
 
+// SubmitEnrollmentRequest creates a pending enrollment.
+//
+// The invitation credential is supplied through
+// authorization metadata.
+//
+// The agent must persist the request identity and
+// pending credential before submitting the request.
+type SubmitEnrollmentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	PendingToken  string                 `protobuf:"bytes,2,opt,name=pending_token,json=pendingToken,proto3" json:"pending_token,omitempty"`
+	Device        *DeviceInfo            `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitEnrollmentRequest) Reset() {
+	*x = SubmitEnrollmentRequest{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitEnrollmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitEnrollmentRequest) ProtoMessage() {}
+
+func (x *SubmitEnrollmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitEnrollmentRequest.ProtoReflect.Descriptor instead.
+func (*SubmitEnrollmentRequest) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SubmitEnrollmentRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *SubmitEnrollmentRequest) GetPendingToken() string {
+	if x != nil {
+		return x.PendingToken
+	}
+	return ""
+}
+
+func (x *SubmitEnrollmentRequest) GetDevice() *DeviceInfo {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+// GetEnrollmentStatusRequest retrieves enrollment status.
+//
+// The pending credential is supplied through
+// authorization metadata.
+type GetEnrollmentStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetEnrollmentStatusRequest) Reset() {
+	*x = GetEnrollmentStatusRequest{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetEnrollmentStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetEnrollmentStatusRequest) ProtoMessage() {}
+
+func (x *GetEnrollmentStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetEnrollmentStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetEnrollmentStatusRequest) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetEnrollmentStatusRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+// EnrollmentStatusResponse contains the effective
+// enrollment state without disclosing credentials.
+type EnrollmentStatusResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RequestId      string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	InstallationId string                 `protobuf:"bytes,2,opt,name=installation_id,json=installationId,proto3" json:"installation_id,omitempty"`
+	State          EnrollmentState        `protobuf:"varint,3,opt,name=state,proto3,enum=rackos.v1.EnrollmentState" json:"state,omitempty"`
+	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *EnrollmentStatusResponse) Reset() {
+	*x = EnrollmentStatusResponse{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnrollmentStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnrollmentStatusResponse) ProtoMessage() {}
+
+func (x *EnrollmentStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnrollmentStatusResponse.ProtoReflect.Descriptor instead.
+func (*EnrollmentStatusResponse) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *EnrollmentStatusResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *EnrollmentStatusResponse) GetInstallationId() string {
+	if x != nil {
+		return x.InstallationId
+	}
+	return ""
+}
+
+func (x *EnrollmentStatusResponse) GetState() EnrollmentState {
+	if x != nil {
+		return x.State
+	}
+	return EnrollmentState_ENROLLMENT_STATE_UNSPECIFIED
+}
+
+func (x *EnrollmentStatusResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+// CompleteEnrollmentRequest activates an approved
+// enrollment using an agent-generated credential.
+//
+// The pending credential is supplied through
+// authorization metadata.
+//
+// The proposed monitoring credential must be securely
+// persisted by the agent before completion is attempted.
+type CompleteEnrollmentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	AgentToken    string                 `protobuf:"bytes,2,opt,name=agent_token,json=agentToken,proto3" json:"agent_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteEnrollmentRequest) Reset() {
+	*x = CompleteEnrollmentRequest{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteEnrollmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteEnrollmentRequest) ProtoMessage() {}
+
+func (x *CompleteEnrollmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteEnrollmentRequest.ProtoReflect.Descriptor instead.
+func (*CompleteEnrollmentRequest) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CompleteEnrollmentRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CompleteEnrollmentRequest) GetAgentToken() string {
+	if x != nil {
+		return x.AgentToken
+	}
+	return ""
+}
+
+// CompleteEnrollmentResponse acknowledges successful
+// registration and monitoring credential activation.
+//
+// The monitoring credential is never echoed.
+type CompleteEnrollmentResponse struct {
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	RequestId                string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	DeviceId                 string                 `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	InstallationId           string                 `protobuf:"bytes,3,opt,name=installation_id,json=installationId,proto3" json:"installation_id,omitempty"`
+	HeartbeatIntervalSeconds uint32                 `protobuf:"varint,4,opt,name=heartbeat_interval_seconds,json=heartbeatIntervalSeconds,proto3" json:"heartbeat_interval_seconds,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *CompleteEnrollmentResponse) Reset() {
+	*x = CompleteEnrollmentResponse{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteEnrollmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteEnrollmentResponse) ProtoMessage() {}
+
+func (x *CompleteEnrollmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteEnrollmentResponse.ProtoReflect.Descriptor instead.
+func (*CompleteEnrollmentResponse) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CompleteEnrollmentResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CompleteEnrollmentResponse) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *CompleteEnrollmentResponse) GetInstallationId() string {
+	if x != nil {
+		return x.InstallationId
+	}
+	return ""
+}
+
+func (x *CompleteEnrollmentResponse) GetHeartbeatIntervalSeconds() uint32 {
+	if x != nil {
+		return x.HeartbeatIntervalSeconds
+	}
+	return 0
+}
+
 type HeartbeatRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DeviceId      string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
@@ -211,7 +586,7 @@ type HeartbeatRequest struct {
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[3]
+	mi := &file_rackos_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -223,7 +598,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[3]
+	mi := &file_rackos_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -236,7 +611,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *HeartbeatRequest) GetDeviceId() string {
@@ -255,7 +630,7 @@ type HeartbeatResponse struct {
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[4]
+	mi := &file_rackos_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -267,7 +642,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[4]
+	mi := &file_rackos_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -280,7 +655,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *HeartbeatResponse) GetHeartbeatIntervalSeconds() uint32 {
@@ -312,7 +687,7 @@ type HardwareInventory struct {
 
 func (x *HardwareInventory) Reset() {
 	*x = HardwareInventory{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[5]
+	mi := &file_rackos_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -324,7 +699,7 @@ func (x *HardwareInventory) String() string {
 func (*HardwareInventory) ProtoMessage() {}
 
 func (x *HardwareInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[5]
+	mi := &file_rackos_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -337,7 +712,7 @@ func (x *HardwareInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HardwareInventory.ProtoReflect.Descriptor instead.
 func (*HardwareInventory) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HardwareInventory) GetHostname() string {
@@ -448,7 +823,7 @@ type ReportInventoryRequest struct {
 
 func (x *ReportInventoryRequest) Reset() {
 	*x = ReportInventoryRequest{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[6]
+	mi := &file_rackos_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +835,7 @@ func (x *ReportInventoryRequest) String() string {
 func (*ReportInventoryRequest) ProtoMessage() {}
 
 func (x *ReportInventoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[6]
+	mi := &file_rackos_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +848,7 @@ func (x *ReportInventoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportInventoryRequest.ProtoReflect.Descriptor instead.
 func (*ReportInventoryRequest) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ReportInventoryRequest) GetDeviceId() string {
@@ -499,7 +874,7 @@ type ReportInventoryResponse struct {
 
 func (x *ReportInventoryResponse) Reset() {
 	*x = ReportInventoryResponse{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[7]
+	mi := &file_rackos_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +886,7 @@ func (x *ReportInventoryResponse) String() string {
 func (*ReportInventoryResponse) ProtoMessage() {}
 
 func (x *ReportInventoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[7]
+	mi := &file_rackos_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +899,7 @@ func (x *ReportInventoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportInventoryResponse.ProtoReflect.Descriptor instead.
 func (*ReportInventoryResponse) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReportInventoryResponse) GetAccepted() bool {
@@ -549,7 +924,7 @@ type PerformanceSnapshot struct {
 
 func (x *PerformanceSnapshot) Reset() {
 	*x = PerformanceSnapshot{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[8]
+	mi := &file_rackos_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -561,7 +936,7 @@ func (x *PerformanceSnapshot) String() string {
 func (*PerformanceSnapshot) ProtoMessage() {}
 
 func (x *PerformanceSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[8]
+	mi := &file_rackos_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -574,7 +949,7 @@ func (x *PerformanceSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PerformanceSnapshot.ProtoReflect.Descriptor instead.
 func (*PerformanceSnapshot) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PerformanceSnapshot) GetCollectedAt() *timestamppb.Timestamp {
@@ -624,7 +999,7 @@ type CPUPerformance struct {
 
 func (x *CPUPerformance) Reset() {
 	*x = CPUPerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[9]
+	mi := &file_rackos_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -636,7 +1011,7 @@ func (x *CPUPerformance) String() string {
 func (*CPUPerformance) ProtoMessage() {}
 
 func (x *CPUPerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[9]
+	mi := &file_rackos_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -649,7 +1024,7 @@ func (x *CPUPerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CPUPerformance.ProtoReflect.Descriptor instead.
 func (*CPUPerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CPUPerformance) GetUsagePercent() float64 {
@@ -680,7 +1055,7 @@ type MemoryPerformance struct {
 
 func (x *MemoryPerformance) Reset() {
 	*x = MemoryPerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[10]
+	mi := &file_rackos_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +1067,7 @@ func (x *MemoryPerformance) String() string {
 func (*MemoryPerformance) ProtoMessage() {}
 
 func (x *MemoryPerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[10]
+	mi := &file_rackos_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +1080,7 @@ func (x *MemoryPerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryPerformance.ProtoReflect.Descriptor instead.
 func (*MemoryPerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *MemoryPerformance) GetTotalBytes() uint64 {
@@ -749,7 +1124,7 @@ type StoragePerformance struct {
 
 func (x *StoragePerformance) Reset() {
 	*x = StoragePerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[11]
+	mi := &file_rackos_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +1136,7 @@ func (x *StoragePerformance) String() string {
 func (*StoragePerformance) ProtoMessage() {}
 
 func (x *StoragePerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[11]
+	mi := &file_rackos_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +1149,7 @@ func (x *StoragePerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoragePerformance.ProtoReflect.Descriptor instead.
 func (*StoragePerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *StoragePerformance) GetFilesystems() []*FilesystemPerformance {
@@ -813,7 +1188,7 @@ type FilesystemPerformance struct {
 
 func (x *FilesystemPerformance) Reset() {
 	*x = FilesystemPerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[12]
+	mi := &file_rackos_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -825,7 +1200,7 @@ func (x *FilesystemPerformance) String() string {
 func (*FilesystemPerformance) ProtoMessage() {}
 
 func (x *FilesystemPerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[12]
+	mi := &file_rackos_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +1213,7 @@ func (x *FilesystemPerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesystemPerformance.ProtoReflect.Descriptor instead.
 func (*FilesystemPerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *FilesystemPerformance) GetSource() string {
@@ -892,7 +1267,7 @@ type FilesystemCapacityPerformance struct {
 
 func (x *FilesystemCapacityPerformance) Reset() {
 	*x = FilesystemCapacityPerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[13]
+	mi := &file_rackos_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -904,7 +1279,7 @@ func (x *FilesystemCapacityPerformance) String() string {
 func (*FilesystemCapacityPerformance) ProtoMessage() {}
 
 func (x *FilesystemCapacityPerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[13]
+	mi := &file_rackos_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -917,7 +1292,7 @@ func (x *FilesystemCapacityPerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesystemCapacityPerformance.ProtoReflect.Descriptor instead.
 func (*FilesystemCapacityPerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *FilesystemCapacityPerformance) GetTotalBytes() uint64 {
@@ -977,7 +1352,7 @@ type DiskPerformance struct {
 
 func (x *DiskPerformance) Reset() {
 	*x = DiskPerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[14]
+	mi := &file_rackos_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -989,7 +1364,7 @@ func (x *DiskPerformance) String() string {
 func (*DiskPerformance) ProtoMessage() {}
 
 func (x *DiskPerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[14]
+	mi := &file_rackos_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1002,7 +1377,7 @@ func (x *DiskPerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskPerformance.ProtoReflect.Descriptor instead.
 func (*DiskPerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DiskPerformance) GetDevice() string {
@@ -1056,7 +1431,7 @@ type DiskRate struct {
 
 func (x *DiskRate) Reset() {
 	*x = DiskRate{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[15]
+	mi := &file_rackos_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1068,7 +1443,7 @@ func (x *DiskRate) String() string {
 func (*DiskRate) ProtoMessage() {}
 
 func (x *DiskRate) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[15]
+	mi := &file_rackos_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1081,7 +1456,7 @@ func (x *DiskRate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskRate.ProtoReflect.Descriptor instead.
 func (*DiskRate) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DiskRate) GetDevice() string {
@@ -1138,7 +1513,7 @@ type NetworkPerformance struct {
 
 func (x *NetworkPerformance) Reset() {
 	*x = NetworkPerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[16]
+	mi := &file_rackos_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1150,7 +1525,7 @@ func (x *NetworkPerformance) String() string {
 func (*NetworkPerformance) ProtoMessage() {}
 
 func (x *NetworkPerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[16]
+	mi := &file_rackos_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1163,7 +1538,7 @@ func (x *NetworkPerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkPerformance.ProtoReflect.Descriptor instead.
 func (*NetworkPerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *NetworkPerformance) GetInterfaces() []*NetworkInterfacePerformance {
@@ -1206,7 +1581,7 @@ type NetworkInterfacePerformance struct {
 
 func (x *NetworkInterfacePerformance) Reset() {
 	*x = NetworkInterfacePerformance{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[17]
+	mi := &file_rackos_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1218,7 +1593,7 @@ func (x *NetworkInterfacePerformance) String() string {
 func (*NetworkInterfacePerformance) ProtoMessage() {}
 
 func (x *NetworkInterfacePerformance) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[17]
+	mi := &file_rackos_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1231,7 +1606,7 @@ func (x *NetworkInterfacePerformance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkInterfacePerformance.ProtoReflect.Descriptor instead.
 func (*NetworkInterfacePerformance) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *NetworkInterfacePerformance) GetName() string {
@@ -1349,7 +1724,7 @@ type NetworkInterfaceRate struct {
 
 func (x *NetworkInterfaceRate) Reset() {
 	*x = NetworkInterfaceRate{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[18]
+	mi := &file_rackos_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1361,7 +1736,7 @@ func (x *NetworkInterfaceRate) String() string {
 func (*NetworkInterfaceRate) ProtoMessage() {}
 
 func (x *NetworkInterfaceRate) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[18]
+	mi := &file_rackos_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1374,7 +1749,7 @@ func (x *NetworkInterfaceRate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkInterfaceRate.ProtoReflect.Descriptor instead.
 func (*NetworkInterfaceRate) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *NetworkInterfaceRate) GetName() string {
@@ -1446,7 +1821,7 @@ type ReportPerformanceRequest struct {
 
 func (x *ReportPerformanceRequest) Reset() {
 	*x = ReportPerformanceRequest{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[19]
+	mi := &file_rackos_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1458,7 +1833,7 @@ func (x *ReportPerformanceRequest) String() string {
 func (*ReportPerformanceRequest) ProtoMessage() {}
 
 func (x *ReportPerformanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[19]
+	mi := &file_rackos_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1471,7 +1846,7 @@ func (x *ReportPerformanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportPerformanceRequest.ProtoReflect.Descriptor instead.
 func (*ReportPerformanceRequest) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReportPerformanceRequest) GetDeviceId() string {
@@ -1513,7 +1888,7 @@ type ReportPerformanceResponse struct {
 
 func (x *ReportPerformanceResponse) Reset() {
 	*x = ReportPerformanceResponse{}
-	mi := &file_rackos_v1_agent_proto_msgTypes[20]
+	mi := &file_rackos_v1_agent_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1525,7 +1900,7 @@ func (x *ReportPerformanceResponse) String() string {
 func (*ReportPerformanceResponse) ProtoMessage() {}
 
 func (x *ReportPerformanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_rackos_v1_agent_proto_msgTypes[20]
+	mi := &file_rackos_v1_agent_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1538,7 +1913,7 @@ func (x *ReportPerformanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportPerformanceResponse.ProtoReflect.Descriptor instead.
 func (*ReportPerformanceResponse) Descriptor() ([]byte, []int) {
-	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ReportPerformanceResponse) GetAccepted() bool {
@@ -1580,7 +1955,33 @@ const file_rackos_v1_agent_proto_rawDesc = "" +
 	"\x0finstallation_id\x18\x02 \x01(\tR\x0einstallationId\x12<\n" +
 	"\x1aheartbeat_interval_seconds\x18\x03 \x01(\rR\x18heartbeatIntervalSeconds\x12\x1f\n" +
 	"\vagent_token\x18\x04 \x01(\tR\n" +
-	"agentToken\"/\n" +
+	"agentToken\"\x8c\x01\n" +
+	"\x17SubmitEnrollmentRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12#\n" +
+	"\rpending_token\x18\x02 \x01(\tR\fpendingToken\x12-\n" +
+	"\x06device\x18\x03 \x01(\v2\x15.rackos.v1.DeviceInfoR\x06device\";\n" +
+	"\x1aGetEnrollmentStatusRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\"\xcf\x01\n" +
+	"\x18EnrollmentStatusResponse\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12'\n" +
+	"\x0finstallation_id\x18\x02 \x01(\tR\x0einstallationId\x120\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1a.rackos.v1.EnrollmentStateR\x05state\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"[\n" +
+	"\x19CompleteEnrollmentRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1f\n" +
+	"\vagent_token\x18\x02 \x01(\tR\n" +
+	"agentToken\"\xbf\x01\n" +
+	"\x1aCompleteEnrollmentResponse\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
+	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12'\n" +
+	"\x0finstallation_id\x18\x03 \x01(\tR\x0einstallationId\x12<\n" +
+	"\x1aheartbeat_interval_seconds\x18\x04 \x01(\rR\x18heartbeatIntervalSeconds\"/\n" +
 	"\x10HeartbeatRequest\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"Q\n" +
 	"\x11HeartbeatResponse\x12<\n" +
@@ -1700,9 +2101,19 @@ const file_rackos_v1_agent_proto_rawDesc = "" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x1b\n" +
 	"\tsample_id\x18\x02 \x01(\tR\bsampleId\x12;\n" +
 	"\vreceived_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt2\xcf\x02\n" +
+	"receivedAt*\xcd\x01\n" +
+	"\x0fEnrollmentState\x12 \n" +
+	"\x1cENROLLMENT_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18ENROLLMENT_STATE_PENDING\x10\x01\x12\x1d\n" +
+	"\x19ENROLLMENT_STATE_APPROVED\x10\x02\x12\x1d\n" +
+	"\x19ENROLLMENT_STATE_REJECTED\x10\x03\x12\x1c\n" +
+	"\x18ENROLLMENT_STATE_EXPIRED\x10\x04\x12\x1e\n" +
+	"\x1aENROLLMENT_STATE_COMPLETED\x10\x052\xf2\x04\n" +
 	"\fAgentService\x12=\n" +
-	"\x06Enroll\x12\x18.rackos.v1.EnrollRequest\x1a\x19.rackos.v1.EnrollResponse\x12F\n" +
+	"\x06Enroll\x12\x18.rackos.v1.EnrollRequest\x1a\x19.rackos.v1.EnrollResponse\x12[\n" +
+	"\x10SubmitEnrollment\x12\".rackos.v1.SubmitEnrollmentRequest\x1a#.rackos.v1.EnrollmentStatusResponse\x12a\n" +
+	"\x13GetEnrollmentStatus\x12%.rackos.v1.GetEnrollmentStatusRequest\x1a#.rackos.v1.EnrollmentStatusResponse\x12a\n" +
+	"\x12CompleteEnrollment\x12$.rackos.v1.CompleteEnrollmentRequest\x1a%.rackos.v1.CompleteEnrollmentResponse\x12F\n" +
 	"\tHeartbeat\x12\x1b.rackos.v1.HeartbeatRequest\x1a\x1c.rackos.v1.HeartbeatResponse\x12X\n" +
 	"\x0fReportInventory\x12!.rackos.v1.ReportInventoryRequest\x1a\".rackos.v1.ReportInventoryResponse\x12^\n" +
 	"\x11ReportPerformance\x12#.rackos.v1.ReportPerformanceRequest\x1a$.rackos.v1.ReportPerformanceResponseB<Z:github.com/tschleining/rackos/api/proto/rackos/v1;rackosv1b\x06proto3"
@@ -1719,60 +2130,76 @@ func file_rackos_v1_agent_proto_rawDescGZIP() []byte {
 	return file_rackos_v1_agent_proto_rawDescData
 }
 
-var file_rackos_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_rackos_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_rackos_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_rackos_v1_agent_proto_goTypes = []any{
-	(*DeviceInfo)(nil),                    // 0: rackos.v1.DeviceInfo
-	(*EnrollRequest)(nil),                 // 1: rackos.v1.EnrollRequest
-	(*EnrollResponse)(nil),                // 2: rackos.v1.EnrollResponse
-	(*HeartbeatRequest)(nil),              // 3: rackos.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),             // 4: rackos.v1.HeartbeatResponse
-	(*HardwareInventory)(nil),             // 5: rackos.v1.HardwareInventory
-	(*ReportInventoryRequest)(nil),        // 6: rackos.v1.ReportInventoryRequest
-	(*ReportInventoryResponse)(nil),       // 7: rackos.v1.ReportInventoryResponse
-	(*PerformanceSnapshot)(nil),           // 8: rackos.v1.PerformanceSnapshot
-	(*CPUPerformance)(nil),                // 9: rackos.v1.CPUPerformance
-	(*MemoryPerformance)(nil),             // 10: rackos.v1.MemoryPerformance
-	(*StoragePerformance)(nil),            // 11: rackos.v1.StoragePerformance
-	(*FilesystemPerformance)(nil),         // 12: rackos.v1.FilesystemPerformance
-	(*FilesystemCapacityPerformance)(nil), // 13: rackos.v1.FilesystemCapacityPerformance
-	(*DiskPerformance)(nil),               // 14: rackos.v1.DiskPerformance
-	(*DiskRate)(nil),                      // 15: rackos.v1.DiskRate
-	(*NetworkPerformance)(nil),            // 16: rackos.v1.NetworkPerformance
-	(*NetworkInterfacePerformance)(nil),   // 17: rackos.v1.NetworkInterfacePerformance
-	(*NetworkInterfaceRate)(nil),          // 18: rackos.v1.NetworkInterfaceRate
-	(*ReportPerformanceRequest)(nil),      // 19: rackos.v1.ReportPerformanceRequest
-	(*ReportPerformanceResponse)(nil),     // 20: rackos.v1.ReportPerformanceResponse
-	(*timestamppb.Timestamp)(nil),         // 21: google.protobuf.Timestamp
+	(EnrollmentState)(0),                  // 0: rackos.v1.EnrollmentState
+	(*DeviceInfo)(nil),                    // 1: rackos.v1.DeviceInfo
+	(*EnrollRequest)(nil),                 // 2: rackos.v1.EnrollRequest
+	(*EnrollResponse)(nil),                // 3: rackos.v1.EnrollResponse
+	(*SubmitEnrollmentRequest)(nil),       // 4: rackos.v1.SubmitEnrollmentRequest
+	(*GetEnrollmentStatusRequest)(nil),    // 5: rackos.v1.GetEnrollmentStatusRequest
+	(*EnrollmentStatusResponse)(nil),      // 6: rackos.v1.EnrollmentStatusResponse
+	(*CompleteEnrollmentRequest)(nil),     // 7: rackos.v1.CompleteEnrollmentRequest
+	(*CompleteEnrollmentResponse)(nil),    // 8: rackos.v1.CompleteEnrollmentResponse
+	(*HeartbeatRequest)(nil),              // 9: rackos.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),             // 10: rackos.v1.HeartbeatResponse
+	(*HardwareInventory)(nil),             // 11: rackos.v1.HardwareInventory
+	(*ReportInventoryRequest)(nil),        // 12: rackos.v1.ReportInventoryRequest
+	(*ReportInventoryResponse)(nil),       // 13: rackos.v1.ReportInventoryResponse
+	(*PerformanceSnapshot)(nil),           // 14: rackos.v1.PerformanceSnapshot
+	(*CPUPerformance)(nil),                // 15: rackos.v1.CPUPerformance
+	(*MemoryPerformance)(nil),             // 16: rackos.v1.MemoryPerformance
+	(*StoragePerformance)(nil),            // 17: rackos.v1.StoragePerformance
+	(*FilesystemPerformance)(nil),         // 18: rackos.v1.FilesystemPerformance
+	(*FilesystemCapacityPerformance)(nil), // 19: rackos.v1.FilesystemCapacityPerformance
+	(*DiskPerformance)(nil),               // 20: rackos.v1.DiskPerformance
+	(*DiskRate)(nil),                      // 21: rackos.v1.DiskRate
+	(*NetworkPerformance)(nil),            // 22: rackos.v1.NetworkPerformance
+	(*NetworkInterfacePerformance)(nil),   // 23: rackos.v1.NetworkInterfacePerformance
+	(*NetworkInterfaceRate)(nil),          // 24: rackos.v1.NetworkInterfaceRate
+	(*ReportPerformanceRequest)(nil),      // 25: rackos.v1.ReportPerformanceRequest
+	(*ReportPerformanceResponse)(nil),     // 26: rackos.v1.ReportPerformanceResponse
+	(*timestamppb.Timestamp)(nil),         // 27: google.protobuf.Timestamp
 }
 var file_rackos_v1_agent_proto_depIdxs = []int32{
-	0,  // 0: rackos.v1.EnrollRequest.device:type_name -> rackos.v1.DeviceInfo
-	5,  // 1: rackos.v1.ReportInventoryRequest.inventory:type_name -> rackos.v1.HardwareInventory
-	21, // 2: rackos.v1.PerformanceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
-	9,  // 3: rackos.v1.PerformanceSnapshot.cpu:type_name -> rackos.v1.CPUPerformance
-	10, // 4: rackos.v1.PerformanceSnapshot.memory:type_name -> rackos.v1.MemoryPerformance
-	11, // 5: rackos.v1.PerformanceSnapshot.storage:type_name -> rackos.v1.StoragePerformance
-	16, // 6: rackos.v1.PerformanceSnapshot.network:type_name -> rackos.v1.NetworkPerformance
-	12, // 7: rackos.v1.StoragePerformance.filesystems:type_name -> rackos.v1.FilesystemPerformance
-	14, // 8: rackos.v1.StoragePerformance.disks:type_name -> rackos.v1.DiskPerformance
-	15, // 9: rackos.v1.StoragePerformance.disk_rates:type_name -> rackos.v1.DiskRate
-	13, // 10: rackos.v1.FilesystemPerformance.capacity:type_name -> rackos.v1.FilesystemCapacityPerformance
-	17, // 11: rackos.v1.NetworkPerformance.interfaces:type_name -> rackos.v1.NetworkInterfacePerformance
-	18, // 12: rackos.v1.NetworkPerformance.interface_rates:type_name -> rackos.v1.NetworkInterfaceRate
-	8,  // 13: rackos.v1.ReportPerformanceRequest.snapshot:type_name -> rackos.v1.PerformanceSnapshot
-	21, // 14: rackos.v1.ReportPerformanceResponse.received_at:type_name -> google.protobuf.Timestamp
-	1,  // 15: rackos.v1.AgentService.Enroll:input_type -> rackos.v1.EnrollRequest
-	3,  // 16: rackos.v1.AgentService.Heartbeat:input_type -> rackos.v1.HeartbeatRequest
-	6,  // 17: rackos.v1.AgentService.ReportInventory:input_type -> rackos.v1.ReportInventoryRequest
-	19, // 18: rackos.v1.AgentService.ReportPerformance:input_type -> rackos.v1.ReportPerformanceRequest
-	2,  // 19: rackos.v1.AgentService.Enroll:output_type -> rackos.v1.EnrollResponse
-	4,  // 20: rackos.v1.AgentService.Heartbeat:output_type -> rackos.v1.HeartbeatResponse
-	7,  // 21: rackos.v1.AgentService.ReportInventory:output_type -> rackos.v1.ReportInventoryResponse
-	20, // 22: rackos.v1.AgentService.ReportPerformance:output_type -> rackos.v1.ReportPerformanceResponse
-	19, // [19:23] is the sub-list for method output_type
-	15, // [15:19] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	1,  // 0: rackos.v1.EnrollRequest.device:type_name -> rackos.v1.DeviceInfo
+	1,  // 1: rackos.v1.SubmitEnrollmentRequest.device:type_name -> rackos.v1.DeviceInfo
+	0,  // 2: rackos.v1.EnrollmentStatusResponse.state:type_name -> rackos.v1.EnrollmentState
+	27, // 3: rackos.v1.EnrollmentStatusResponse.expires_at:type_name -> google.protobuf.Timestamp
+	11, // 4: rackos.v1.ReportInventoryRequest.inventory:type_name -> rackos.v1.HardwareInventory
+	27, // 5: rackos.v1.PerformanceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
+	15, // 6: rackos.v1.PerformanceSnapshot.cpu:type_name -> rackos.v1.CPUPerformance
+	16, // 7: rackos.v1.PerformanceSnapshot.memory:type_name -> rackos.v1.MemoryPerformance
+	17, // 8: rackos.v1.PerformanceSnapshot.storage:type_name -> rackos.v1.StoragePerformance
+	22, // 9: rackos.v1.PerformanceSnapshot.network:type_name -> rackos.v1.NetworkPerformance
+	18, // 10: rackos.v1.StoragePerformance.filesystems:type_name -> rackos.v1.FilesystemPerformance
+	20, // 11: rackos.v1.StoragePerformance.disks:type_name -> rackos.v1.DiskPerformance
+	21, // 12: rackos.v1.StoragePerformance.disk_rates:type_name -> rackos.v1.DiskRate
+	19, // 13: rackos.v1.FilesystemPerformance.capacity:type_name -> rackos.v1.FilesystemCapacityPerformance
+	23, // 14: rackos.v1.NetworkPerformance.interfaces:type_name -> rackos.v1.NetworkInterfacePerformance
+	24, // 15: rackos.v1.NetworkPerformance.interface_rates:type_name -> rackos.v1.NetworkInterfaceRate
+	14, // 16: rackos.v1.ReportPerformanceRequest.snapshot:type_name -> rackos.v1.PerformanceSnapshot
+	27, // 17: rackos.v1.ReportPerformanceResponse.received_at:type_name -> google.protobuf.Timestamp
+	2,  // 18: rackos.v1.AgentService.Enroll:input_type -> rackos.v1.EnrollRequest
+	4,  // 19: rackos.v1.AgentService.SubmitEnrollment:input_type -> rackos.v1.SubmitEnrollmentRequest
+	5,  // 20: rackos.v1.AgentService.GetEnrollmentStatus:input_type -> rackos.v1.GetEnrollmentStatusRequest
+	7,  // 21: rackos.v1.AgentService.CompleteEnrollment:input_type -> rackos.v1.CompleteEnrollmentRequest
+	9,  // 22: rackos.v1.AgentService.Heartbeat:input_type -> rackos.v1.HeartbeatRequest
+	12, // 23: rackos.v1.AgentService.ReportInventory:input_type -> rackos.v1.ReportInventoryRequest
+	25, // 24: rackos.v1.AgentService.ReportPerformance:input_type -> rackos.v1.ReportPerformanceRequest
+	3,  // 25: rackos.v1.AgentService.Enroll:output_type -> rackos.v1.EnrollResponse
+	6,  // 26: rackos.v1.AgentService.SubmitEnrollment:output_type -> rackos.v1.EnrollmentStatusResponse
+	6,  // 27: rackos.v1.AgentService.GetEnrollmentStatus:output_type -> rackos.v1.EnrollmentStatusResponse
+	8,  // 28: rackos.v1.AgentService.CompleteEnrollment:output_type -> rackos.v1.CompleteEnrollmentResponse
+	10, // 29: rackos.v1.AgentService.Heartbeat:output_type -> rackos.v1.HeartbeatResponse
+	13, // 30: rackos.v1.AgentService.ReportInventory:output_type -> rackos.v1.ReportInventoryResponse
+	26, // 31: rackos.v1.AgentService.ReportPerformance:output_type -> rackos.v1.ReportPerformanceResponse
+	25, // [25:32] is the sub-list for method output_type
+	18, // [18:25] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_rackos_v1_agent_proto_init() }
@@ -1780,19 +2207,20 @@ func file_rackos_v1_agent_proto_init() {
 	if File_rackos_v1_agent_proto != nil {
 		return
 	}
-	file_rackos_v1_agent_proto_msgTypes[17].OneofWrappers = []any{}
+	file_rackos_v1_agent_proto_msgTypes[22].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rackos_v1_agent_proto_rawDesc), len(file_rackos_v1_agent_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   21,
+			NumEnums:      1,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_rackos_v1_agent_proto_goTypes,
 		DependencyIndexes: file_rackos_v1_agent_proto_depIdxs,
+		EnumInfos:         file_rackos_v1_agent_proto_enumTypes,
 		MessageInfos:      file_rackos_v1_agent_proto_msgTypes,
 	}.Build()
 	File_rackos_v1_agent_proto = out.File

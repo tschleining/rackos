@@ -17,6 +17,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/config"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
+	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/httpserver"
 	"github.com/tschleining/rackos/internal/appliance/identity"
@@ -232,6 +233,11 @@ func run(
 
 	inventoryRepository := inventory.NewRepository(db)
 
+	enrollmentRepository := enrollment.NewAdministrativeRepository(
+		db,
+		sessionRepository,
+	)
+
 	retentionWorker, err := retention.NewWorker(
 		cfg.PerformanceRetention,
 		performanceRepository,
@@ -244,7 +250,7 @@ func run(
 		)
 	}
 
-	httpServer, err := httpserver.NewAuthenticatedManagementServer(
+	httpServer, err := httpserver.NewAuthenticatedManagementServerWithEnrollment(
 		cfg.HTTPAddr,
 		version,
 		db.PingContext,
@@ -253,7 +259,9 @@ func run(
 		inventoryRepository,
 		administratorRepository,
 		sessionRepository,
+		enrollmentRepository,
 	)
+
 	if err != nil {
 		return fmt.Errorf(
 			"initialize authenticated management server: %w",
@@ -307,6 +315,8 @@ func run(
 	logger.Info("Performance management API initialized")
 
 	logger.Info("Inventory management API initialized")
+
+	logger.Info("Enrollment management API initialized")
 
 	agentService := agentservice.New(
 		db,

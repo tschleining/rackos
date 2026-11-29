@@ -9,6 +9,7 @@ import (
 
 	rackosv1 "github.com/tschleining/rackos/api/proto/rackos/v1"
 	"github.com/tschleining/rackos/internal/appliance/inventory"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc/codes"
 )
@@ -18,8 +19,8 @@ func testPersistentInventoryReporting(
 	ctx context.Context,
 	db *sql.DB,
 	rpc rackosv1.AgentServiceClient,
-	first *rackosv1.EnrollResponse,
-	second *rackosv1.EnrollResponse,
+	first *testutil.ApprovedEnrollment,
+	second *testutil.ApprovedEnrollment,
 	newRequest func(string) *rackosv1.ReportInventoryRequest,
 ) {
 	t.Helper()

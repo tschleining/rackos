@@ -14,9 +14,9 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/credentials"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
-	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/pki"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -145,18 +145,19 @@ func TestAgentClientEnrollment(t *testing.T) {
 	}
 	defer connection.Close()
 
-	invitation, err := enrollment.Issue(
-		ctx, db, enrollment.DefaultTTL,
-	)
+	info, err := LocalDeviceInfo("0.1.0-dev")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	response, err := connection.Enroll(
+	response := testutil.EnrollApproved(
+		t,
 		ctx,
-		invitation.Token,
-		"0.1.0-dev",
+		db,
+		connection.service,
+		info,
 	)
+
 	if err != nil {
 		t.Fatal(err)
 	}
