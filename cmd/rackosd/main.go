@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tschleining/rackos/internal/appliance/admin"
 	"github.com/tschleining/rackos/internal/appliance/agentservice"
 	"github.com/tschleining/rackos/internal/appliance/config"
 	"github.com/tschleining/rackos/internal/appliance/database"
@@ -64,6 +65,13 @@ func run(
 	cfg config.Config,
 	logger *slog.Logger,
 ) error {
+	if err := cfg.ValidateManagement(); err != nil {
+		return fmt.Errorf(
+			"validate management configuration: %w",
+			err,
+		)
+	}
+
 	if err := cfg.PerformanceRetention.Validate(); err != nil {
 		return fmt.Errorf(
 			"validate performance retention configuration: %w",
@@ -111,6 +119,55 @@ func run(
 	}()
 
 	logger.Info("Database initialized")
+
+	administratorRepository := admin.NewRepository(db)
+
+	if err := requireAdministrator(
+		ctx,
+		administratorRepository,
+	); err != nil {
+		if errors.Is(
+			err,
+			ErrAdministratorNotInitialized,
+		) {
+			logger.Warn(
+				"Administrator setup required",
+				"data_dir", cfg.DataDir,
+				"instructions",
+				"Initialize the administrator with rackosctl before restarting the appliance",
+			)
+		}
+
+		return fmt.Errorf(
+			"validate administrator setup: %w",
+			err,
+		)
+	}
+
+	logger.Info("Administrator account initialized")
+
+	// Require reauthentication after daemon startup.
+	// Do not accept management requests until persisted
+	// sessions have been invalidated successfully.
+	sessionRepository := session.NewRepository(db)
+
+	invalidatedSessions, err :=
+		sessionRepository.InvalidateOnStartup(ctx)
+	if err != nil {
+		return fmt.Errorf(
+			"initialize administrator sessions: %w",
+			err,
+		)
+	}
+
+	logger.Info(
+		"Administrator session management initialized",
+		"invalidated_sessions", invalidatedSessions,
+		"maximum_active_sessions", session.MaxActiveSessions,
+		"idle_timeout", session.IdleTimeout.String(),
+		"absolute_lifetime", session.AbsoluteLifetime.String(),
+		"cleanup_interval", session.CleanupInterval.String(),
+	)
 
 	installationID, err := identity.LoadOrCreate(ctx, db)
 	if err != nil {
@@ -187,13 +244,26 @@ func run(
 		)
 	}
 
-	httpServer := httpserver.NewWithManagementInventory(
+	httpServer, err := httpserver.NewAuthenticatedManagementServer(
 		cfg.HTTPAddr,
 		version,
 		db.PingContext,
 		deviceRepository,
 		performanceRepository,
 		inventoryRepository,
+		administratorRepository,
+		sessionRepository,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"initialize authenticated management server: %w",
+			err,
+		)
+	}
+
+	logger.Info(
+		"Administrator authentication enforced",
+		"session_required", true,
 	)
 
 	consoleEnabled, err :=
@@ -210,34 +280,27 @@ func run(
 		"embedded", consoleEnabled,
 	)
 
-	if cfg.ManagementTLS {
-		managementTLSConfig, err :=
-			pki.LoadOrCreateManagement(
-				cfg.DataDir,
-				installationID,
-				cfg.HTTPAddr,
-			)
-		if err != nil {
-			return fmt.Errorf(
-				"initialize management TLS: %w",
-				err,
-			)
-		}
-
-		httpServer.TLSConfig = managementTLSConfig
-
-		logger.Info(
-			"Management TLS initialized",
-			"minimum_tls_version", "1.3",
-			"ca_certificate",
-			pki.ManagementCAPath(cfg.DataDir),
+	managementTLSConfig, err :=
+		pki.LoadOrCreateManagement(
+			cfg.DataDir,
+			installationID,
+			cfg.HTTPAddr,
 		)
-	} else {
-		logger.Warn(
-			"Management TLS disabled",
-			"mode", "read-only HTTP",
+	if err != nil {
+		return fmt.Errorf(
+			"initialize management TLS: %w",
+			err,
 		)
 	}
+
+	httpServer.TLSConfig = managementTLSConfig
+
+	logger.Info(
+		"Management TLS initialized",
+		"minimum_tls_version", "1.3",
+		"ca_certificate",
+		pki.ManagementCAPath(cfg.DataDir),
+	)
 
 	logger.Info("Device management API initialized")
 
@@ -271,29 +334,6 @@ func run(
 		return fmt.Errorf("listen on gRPC address: %w", err)
 	}
 	defer grpcListener.Close()
-
-	// Require reauthentication after daemon startup.
-	// Do not accept management requests until persisted
-	// sessions have been invalidated successfully.
-	sessionRepository := session.NewRepository(db)
-
-	invalidatedSessions, err :=
-		sessionRepository.InvalidateOnStartup(ctx)
-	if err != nil {
-		return fmt.Errorf(
-			"initialize administrator sessions: %w",
-			err,
-		)
-	}
-
-	logger.Info(
-		"Administrator session management initialized",
-		"invalidated_sessions", invalidatedSessions,
-		"maximum_active_sessions", session.MaxActiveSessions,
-		"idle_timeout", session.IdleTimeout.String(),
-		"absolute_lifetime", session.AbsoluteLifetime.String(),
-		"cleanup_interval", session.CleanupInterval.String(),
-	)
 
 	sessionMaintenanceCtx, cancelSessionMaintenance :=
 		context.WithCancel(ctx)
@@ -357,22 +397,14 @@ func run(
 	serverResults := make(chan serverResult, 2)
 
 	go func() {
-		var serveErr error
-
-		if cfg.ManagementTLS {
-			serveErr = httpServer.ServeTLS(
-				httpListener,
-				"",
-				"",
-			)
-		} else {
-			serveErr = httpServer.Serve(
-				httpListener,
-			)
-		}
+		serveErr := httpServer.ServeTLS(
+			httpListener,
+			"",
+			"",
+		)
 
 		serverResults <- serverResult{
-			name: "HTTP",
+			name: "HTTPS",
 			err:  serveErr,
 		}
 	}()
@@ -386,7 +418,9 @@ func run(
 
 	logger.Info("Management server listening",
 		"address", httpListener.Addr().String(),
-		"tls", cfg.ManagementTLS,
+		"tls", true,
+		"minimum_tls_version", "1.3",
+		"authentication_required", true,
 	)
 
 	logger.Info("gRPC server listening",

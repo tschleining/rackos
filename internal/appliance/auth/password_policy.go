@@ -37,17 +37,21 @@ var (
 	)
 )
 
-// Initial local blocklist.
+// Supplemental blocklist for predictable long
+// passwords and RackOS-specific credentials.
 //
-// Expand this list before browser authentication
-// becomes available. This is not a comprehensive
-// compromised-password database.
+// These entries complement the embedded
+// common-password dataset.
 var blockedPasswords = [...]string{
 	"123456789012345",
 	"1234567890123456",
+	"1234567890123456789",
 	"12345678901234567890",
+	"123456789123456789",
+	"987654321098765",
 	"111111111111111",
 	"000000000000000",
+	"abcdefghijklmno",
 	"abcdefghijklmnop",
 	"abcdefghijklmnopqrstuvwxyz",
 	"qwertyuiopasdfghjkl",
@@ -60,9 +64,19 @@ var blockedPasswords = [...]string{
 	"changemechangeme",
 	"letmeinletmeinletmein",
 	"correct horse battery staple",
+	"correcthorsebatterystaple",
 	"rackosadministrator",
 	"rackosadmin12345",
 	"rackospassword123",
+	"rackosrackosrackos",
+	"rackosadministrator123",
+	"rackosmanagement",
+	"rackosmanagement123",
+	"rackosdefaultpassword",
+	"rackosadminpassword",
+	"administratorpassword",
+	"defaultpassword123",
+	"temporarypassword",
 }
 
 // ValidateNewPassword validates a prospective
@@ -172,6 +186,8 @@ func isBlockedPassword(
 	// The actual password retains its spaces.
 	candidate := bytes.TrimSpace(password)
 
+	// Reject passwords matching the
+	// canonical administrator username.
 	if bytes.EqualFold(
 		candidate,
 		[]byte(username),
@@ -179,6 +195,8 @@ func isBlockedPassword(
 		return true
 	}
 
+	// Check predictable and application-specific
+	// password candidates.
 	for _, blocked := range blockedPasswords {
 		if bytes.EqualFold(
 			candidate,
@@ -188,5 +206,6 @@ func isBlockedPassword(
 		}
 	}
 
-	return false
+	// Check the bundled common-password dataset.
+	return isBundledBlockedPassword(candidate)
 }

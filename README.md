@@ -62,6 +62,9 @@ cmd/
 
 internal/
   appliance/
+    admin/              # Administrator accounts and credential persistence
+    audit/              # Structured administrative audit events
+    auth/               # Password policy, blocklist and Argon2id verification
     agentservice/       # Authenticated agent RPC services
     config/             # Appliance configuration
     credentials/        # Credential management
@@ -69,12 +72,13 @@ internal/
     devices/            # Device management and repositories
     enrollment/         # Enrollment token management
     grpcserver/         # gRPC agent server
-    httpserver/         # Management API and frontend HTTP integration
+    httpserver/         # Authenticated management API and frontend serving
     identity/           # Appliance identity
     inventory/          # Hardware inventory validation and persistence
     performance/        # Historical performance storage and queries
     pki/                # PKI and certificate rotation
     retention/          # Retention policy and background cleanup
+    session/            # Administrator session persistence and lifecycle
     webconsole/         # Embedded frontend assets and HTTP serving
 
   agent/
@@ -94,16 +98,17 @@ web/
       src/
         app/            # Application services and query configuration
         components/     # Shared React components
-        features/       # Dashboard, devices, inventory and performance
+        features/       # Authentication, dashboard, devices and monitoring
         hooks/          # Management API query hooks
         layouts/        # Application and device layouts
         lib/            # Formatting and API error utilities
         pages/          # Application routes and page components
         styles/         # Application styling
       test/             # Frontend unit and component tests
-      e2e/              # Playwright browser tests
+      e2e-auth/         # Isolated authentication browser tests
       index.html
       package.json
+      playwright.auth.config.ts
       playwright.config.ts
       tsconfig.json
       vite.config.ts
@@ -117,14 +122,16 @@ web/
 
 scripts/
   build-appliance.sh    # Integrated appliance build
-  test-console-server.sh # Isolated browser-test appliance
+  test-console-https.sh # Isolated authenticated HTTPS browser tests
 
 docs/
+  administrator-sessions.md
   agent-protocol.md
   device-administration.md
   hardware-inventory.md
   inventory-storage.md
   management-api.md
+  management-authentication.md
   performance-metrics.md
   performance-retention.md
   performance-storage.md
@@ -207,15 +214,54 @@ go build -o bin/rackosctl ./cmd/rackosctl/
 
 #### Run the Appliance
 
+RackOS requires an initialized administrator account before starting network services.
+
+On a new installation, run the appliance once:
+
 ```bash
 ./bin/rackosd
 ```
 
-The default appliance services bind to loopback
-addresses.
+The appliance initializes its database and exits with administrator setup instructions.
 
-The development management API should not be exposed
-to untrusted networks.
+With the appliance stopped, initialize the administrator:
+
+```bash
+./bin/rackosctl admin init \
+  --username admin \
+  --confirm-offline \
+  --data-dir ./data
+```
+
+Enter and confirm the administrator password when prompted. Passwords are entered interactively without echo.
+
+Verify administrator initialization:
+
+```bash
+./bin/rackosctl admin status --data-dir ./data
+```
+
+Start the appliance:
+
+```bash
+./bin/rackosd
+```
+
+Management services require HTTPS using TLS 1.3 and bind to an explicit loopback IP address.
+
+The default management address is:
+
+    https://127.0.0.1:8080
+
+The appliance generates a local management certificate authority at:
+
+    ./data/management-pki/ca.crt
+
+Verify and trust the appliance management CA through the appropriate browser or operating system certificate configuration. Do not bypass certificate verification.
+
+Existing installations without an administrator must complete the same offline initialization process. Existing device registrations, hardware inventory, and historical measurements are preserved.
+
+Remote management, reverse proxy deployment, and port forwarding remain unsupported.
 
 
 #### Build and Run the Integrated Web Console
@@ -224,12 +270,13 @@ From the repository root:
 
 ```bash
 ./scripts/build-appliance.sh
-./bin/rackosd-web
+
+go build -o bin/rackosctl ./cmd/rackosctl
 ```
 
 Open the management console in a browser:
 
-    http://127.0.0.1:8080
+    https://127.0.0.1:8080
 
 The integrated executable serves both the React
 management console and the read-only management API.
@@ -252,33 +299,41 @@ and read-only.
 
 Administrator authentication endpoints, persistent sessions, and the browser authentication interface are implemented.
 
-The authentication interface supports login, logout, session restoration, inactivity handling, cross-tab synchronization, and protected management navigation.
+Administrator authentication is mandatory in every console build.
 
-The default console remains unauthenticated until mandatory administrator authentication is integrated into the running appliance daemon.
+The console requires a valid administrator session before displaying protected management information. Authentication supports login, logout, session restoration, inactivity handling, cross-tab synchronization, and protected management navigation.
 
-Management HTTPS is available through the appliance's optional TLS configuration.
+Management HTTPS and administrator authentication cannot be disabled through runtime configuration or frontend build settings.
 
-See [Management Authentication](docs/management-authentication.md) for implementation status, authentication policies, and security requirements.
+See [Management Authentication](docs/management-authentication.md) for administrator setup, authentication policies, and security requirements.
 
 #### Frontend Development
 
-With the backend appliance running:
+#### Frontend Development
+
+Install frontend dependencies and validate the application:
 
 ```bash
 npm --prefix web ci
-npm --prefix web run dev
+npm --prefix web run typecheck
+npm --prefix web run test
+
+npm --prefix web exec \
+  --workspace=@rackos/console \
+  -- vitest run
 ```
 
-Open:
+Build the integrated appliance after modifying frontend source files:
 
-    http://127.0.0.1:5173
+```bash
+./scripts/build-appliance.sh
+```
 
-Vite proxies management API requests to the
-local appliance.
+Run the initialized integrated appliance and access the console over verified HTTPS.
 
-See [Web Management Console](docs/web-console.md)
-for architecture, build instructions, security
-requirements, and testing documentation.
+The standalone Vite development server remains available for isolated frontend development. Its read-only development proxy does not forward administrator credentials or authentication cookies and cannot provide authenticated management access.
+
+See [Web Management Console](docs/web-console.md) for architecture, build instructions, security requirements, and testing documentation.
 
 
 #### Collect Local Performance Metrics
@@ -290,53 +345,34 @@ requirements, and testing documentation.
 Local metrics collection does not require enrollment
 or a running appliance.
 
+
 #### Management API
 
-The appliance provides a read-only HTTP management
-API on its configured loopback address.
+The appliance provides an authenticated, read-only HTTPS management API for monitoring registered infrastructure.
 
 The default base URL is:
 
-    http://127.0.0.1:8080
+    https://127.0.0.1:8080
 
-Retrieve registered devices:
+Public appliance health, readiness, and version information can be retrieved without an administrator session.
 
-```bash
-curl -fsS http://127.0.0.1:8080/api/v1/devices
-```
-
-Retrieve the latest performance snapshot:
+For example:
 
 ```bash
 curl -fsS \
-  "http://127.0.0.1:8080/api/v1/devices/$DEVICE_ID/performance/latest"
+  --cacert ./data/management-pki/ca.crt \
+  https://127.0.0.1:8080/healthz
 ```
 
-Retrieve historical performance measurements:
+Device registrations, hardware inventory, device summaries, and performance measurements require a valid administrator session.
 
-```bash
-curl -fsS \
-  "http://127.0.0.1:8080/api/v1/devices/$DEVICE_ID/performance/history?limit=10"
-```
+Anonymous requests to protected management endpoints return HTTP 401.
 
-Set `DEVICE_ID` to an actual registered device ID.
+Historical retrieval supports time-range filtering and cursor-based pagination. Performance responses preserve 64-bit counter precision and optional measurement availability.
 
-Historical retrieval supports time-range filtering
-and cursor-based pagination.
+See [Management API](docs/management-api.md) for authenticated API usage examples and the complete endpoint and response contract.
 
-Performance responses preserve 64-bit counter
-precision and optional measurement availability.
-
-Management HTTPS is available but optional.
-
-Administrator authentication is implemented but
-is not yet enforced by the running appliance daemon.
-
-Do not expose it through a reverse proxy, port
-forwarding, or other remote access mechanism.
-
-See [Management API](docs/management-api.md) for
-the complete endpoint and response contract.
+Do not expose management services through a reverse proxy, port forwarding, or other remote access mechanism.
 
 
 #### Historical Performance Retention
@@ -432,7 +468,21 @@ The currently implemented security controls include:
 - Agent credential revocation.
 - Authenticated and validated telemetry ingestion.
 - Transactional performance persistence.
-- Loopback-only read-only HTTP management access.
+- Loopback-only authenticated HTTPS management access.
+- Mandatory management TLS 1.3.
+- Offline administrator initialization and password recovery.
+- Argon2id administrator password hashing.
+- Embedded common-password blocklist.
+- Persistent administrator sessions.
+- Secure, HttpOnly, SameSite=Strict session cookies.
+- Administrator login rate limiting.
+- Authentication mutation CSRF protection.
+- Session inactivity and absolute expiration enforcement.
+- Session invalidation during appliance startup.
+- Transactional session revocation.
+- Structured administrator authentication audit events.
+- Session-scoped frontend query caches.
+- Fail-closed management authentication.
 - No trust based solely on IP addresses, hostnames, or discovery announcements.
 - Browser Host and Origin validation.
 - Fetch Metadata request validation.
@@ -442,17 +492,10 @@ The currently implemented security controls include:
 - Restricted static asset serving.
 - Sanitized frontend request error presentation.
 
-The Management API supports optional HTTPS.
-Mandatory administrator authentication enforcement
-remains pending in the running appliance daemon.
-
 Remote management access must remain disabled.
 
 Planned security capabilities include:
 
-- Mandatory administrator authentication enforcement.
-- Mandatory management HTTPS.
-- Complete authenticated browser-to-appliance integration.
 - Operation-specific administrator authorization.
 - Explicit interactive agent approval.
 - Mutually authenticated agent TLS.
@@ -473,6 +516,9 @@ Open source and commercial hardware
 The intended model is open-source software funded by finished RackOS hardware. The software may be run on compatible third-party hardware; the goal of RackOS One is a polished, tested, easily maintained appliance. Hardware designs, product branding, and trademarks may have separate terms and are not automatically licensed by the software's Apache-2.0 license.
 License
 RackOS-authored software in this repository is intended to be licensed under the Apache License, Version 2.0, unless a component explicitly indicates otherwise. Third-party dependencies and embedded firmware components retain their own licenses and attribution obligations.
+The embedded common-password dataset is distributed through SecLists.
+Its upstream license and provenance are retained in
+`internal/appliance/auth/blocklist/`.
 
 The RackOS name is a working name and requires a trademark/name clearance review before commercialization.
 
@@ -582,3 +628,20 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Isolated appliance browser integration tests.
 - Production historical chart rendering tests.
 - Backend-only and integrated appliance CI configuration.
+- Mandatory administrator account initialization.
+- Offline administrator password recovery.
+- Embedded common-password validation.
+- Mandatory authenticated management API routing.
+- Independent management TLS certificate authority.
+- Mandatory management HTTPS using TLS 1.3.
+- Persistent administrator session authentication.
+- Secure browser session cookies.
+- Administrator login and logout.
+- Session restoration and explicit activity renewal.
+- Session inactivity and absolute expiration enforcement.
+- Cross-tab authentication synchronization.
+- Authentication-scoped management query isolation.
+- Authentication infrastructure failure handling.
+- Verified HTTPS browser integration test infrastructure.
+- Administrator session lifecycle regression tests.
+- Live daemon authentication security regression tests.

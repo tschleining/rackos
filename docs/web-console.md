@@ -3,7 +3,7 @@
 
 ## Overview
 
-The RackOS Web Management Console provides a local,
+The RackOS Web Management Console provides a local, authenticated, 
 read-only interface for monitoring registered
 infrastructure and inspecting stored telemetry.
 
@@ -18,6 +18,8 @@ runtime or frontend server is not required in production.
 ## Implemented Capabilities
 
 - Appliance health, readiness, and version information.
+- Administrator authentication
+- Session restoration and logout
 - Registered device overview and connectivity status.
 - Device search, filtering, and sorting.
 - Individual device identity and heartbeat information.
@@ -37,12 +39,12 @@ runtime or frontend server is not required in production.
 ## Architecture
 
 The production console and management API share the
-same HTTP origin.
+same HTTPS origin.
 
     Browser
        |
        v
-    RackOS appliance HTTP server
+    RackOS appliance HTTPS server
        |
        +-- Embedded React console
        +-- Read-only management API
@@ -76,7 +78,7 @@ timeouts, historical pagination, and error classification.
 
     scripts/
       build-appliance.sh
-      test-console-server.sh
+      test-console-https.sh
 
 The frontend uses npm workspaces. The API client is
 independent of React and can be reused by future
@@ -120,9 +122,11 @@ Start the integrated appliance:
 
 Open the default management address:
 
-    http://127.0.0.1:8080
+    https://127.0.0.1:8080
 
-The console uses the appliance's configured HTTP address.
+The console uses the appliance's configured management HTTPS address.
+Clients must trust the appliance management CA located at
+`./data/management-pki/ca.crt` for the default data directory.
 
 Frontend assets are compiled into the executable.
 Rebuild the integrated appliance after modifying
@@ -156,33 +160,34 @@ Install the locked frontend dependencies:
 npm --prefix web ci
 ```
 
-Start the backend-only appliance:
+Validate and test the frontend:
 
 ```bash
-./bin/rackosd
+npm --prefix web run typecheck
+npm --prefix web run test
+
+npm --prefix web exec \
+  --workspace=@rackos/console \
+  -- vitest run
 ```
 
-In a separate terminal, start Vite:
+Build the integrated appliance:
 
 ```bash
-npm --prefix web run dev
+./scripts/build-appliance.sh
 ```
 
-Open:
+The integrated appliance serves the production frontend and authenticated management API from the same verified HTTPS origin.
 
-    http://127.0.0.1:5173
+Administrator initialization must be completed before starting the appliance.
 
-Vite proxies management API requests to the local
-appliance at port 8080.
+The standalone Vite server remains available for isolated frontend development, but does not provide authenticated access to the appliance.
 
-For an appliance running on another HTTP port:
+Its development proxy is read-only and does not forward administrator credentials, authentication cookies, or authentication mutations.
 
-```bash
-RACKOS_DEV_API_PORT=18080 npm --prefix web run dev
-```
+Full browser-to-appliance authentication development requires the integrated HTTPS console.
 
-The development server binds to loopback and is not
-intended for remote access or production deployment.
+Rebuild the integrated appliance after modifying frontend source files.
 
 ## Application Routes
 
@@ -269,27 +274,21 @@ Successful activity renewal preserves the current authentication generation and 
 
 Authentication credentials and authentication mutations remain outside TanStack Query.
 
-### Authentication Build Configuration
+### Mandatory Authentication
 
-Frontend authentication is temporarily controlled by a build-time setting:
-
-```bash
-VITE_RACKOS_AUTHENTICATION=true npm --prefix web run build
-```
-
-The default build remains compatible with the existing appliance daemon:
+Administrator authentication is included in every frontend build:
 
 ```bash
 npm --prefix web run build
 ```
 
-The enabled build requires HTTPS and a compatible authenticated management API.
+There is no authentication build flag or unauthenticated application fallback.
 
-There is no automatic runtime fallback to unauthenticated management access.
+The console requires an HTTPS browser origin and a verified administrator session before mounting protected application components.
 
-The build setting is temporary integration scaffolding and must be removed when mandatory daemon authentication enforcement is introduced.
+On plaintext HTTP origins, authentication remains unavailable and credentials are not transmitted.
 
-The Vite development API proxy remains read-only and does not forward administrator credentials or authentication cookies.
+Authentication infrastructure failures lock management access until the current session can be verified.
 
 See [Management Authentication](management-authentication.md) for the complete authentication API contract.
 
@@ -391,13 +390,18 @@ navigation to another page.
 The management console is currently local-only
 and read-only.
 
-Management HTTPS is implemented and remains optional in the current appliance configuration.
+The management console requires authenticated administrator access
+over HTTPS using TLS 1.3.
+
+Protected management responses are not accessible to anonymous clients.
+
+Authentication tokens are managed exclusively through Secure,
+HttpOnly, SameSite=Strict browser session cookies.
+
+The browser console remains local-only and read-only for infrastructure
+monitoring. Authentication endpoints modify administrator session state.
 
 Administrator authentication endpoints, persistent sessions, and the browser authentication interface are implemented.
-
-Live administrator authentication enforcement by the appliance daemon remains pending.
-
-The default console must not be treated as an authenticated production management interface.
 
 Do not expose the console through a reverse proxy,
 port forwarding, or other remote access mechanism.
@@ -489,7 +493,7 @@ access to the development appliance database.
 Build the authentication-enabled production frontend:
 
 ```bash
-VITE_RACKOS_AUTHENTICATION=true npm --prefix web run build
+npm --prefix web run build
 ```
 
 Run the isolated authentication browser suite:

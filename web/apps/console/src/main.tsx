@@ -7,17 +7,11 @@ import {
 } from "react-dom/client";
 
 import {
-  QueryClientProvider,
-} from "@tanstack/react-query";
-
-import {
   BrowserRouter,
 } from "react-router";
 
 import {
   api,
-  authenticationEnabled,
-  queryClient,
 } from "./app/services";
 
 import {
@@ -48,23 +42,15 @@ createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
-        {authenticationEnabled ? (
-          <AuthProvider client={api}>
-            <SessionLifecycle />
+        <AuthProvider client={api}>
+          <SessionLifecycle />
 
-            <ActivityTracker />
+          <ActivityTracker />
 
-            <AuthBoundary>
-              <App />
-            </AuthBoundary>
-          </AuthProvider>
-        ) : (
-          <QueryClientProvider
-            client={queryClient}
-          >
+          <AuthBoundary>
             <App />
-          </QueryClientProvider>
-        )}
+          </AuthBoundary>
+        </AuthProvider>
       </BrowserRouter>
     </ErrorBoundary>
   </StrictMode>,

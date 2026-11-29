@@ -61,25 +61,28 @@ function createSession(): AdministratorSession {
  */
 async function installMockAppliance(
   context: BrowserContext,
+  origin: string = ORIGIN,
 ) {
-  const fixture = {
-    session:
-      null as AdministratorSession | null,
+    const fixture = {
+      session:
+        null as AdministratorSession | null,
 
-    unavailable: false,
+      unavailable: false,
 
-    sessionReads: 0,
+      sessionReads: 0,
 
-    loginRequests: 0,
+      loginRequests: 0,
 
-    logoutRequests: 0,
+      logoutRequests: 0,
 
-    activityRequests: 0,
+      activityRequests: 0,
 
-    deviceReads: 0,
+      deviceReads: 0,
 
-    unauthorizedDeviceReads: 0,
-  };
+      unauthorizedDeviceReads: 0,
+
+      managementRequests: 0,
+    };
 
   await context.route(
     "**/*",
@@ -90,7 +93,7 @@ async function installMockAppliance(
         request.url(),
       );
 
-      if (url.origin !== ORIGIN) {
+      if (url.origin !== origin) {
         await route.abort();
 
         return;
@@ -724,4 +727,169 @@ test("synchronizes authentication between browser tabs", async ({
   } finally {
     await secondPage.close();
   }
+});
+test("refuses administrator authentication over plaintext HTTP", async ({
+  context,
+  page,
+}) => {
+  const plaintextOrigin =
+    "http://127.0.0.1:5173";
+
+  const fixture =
+    await installMockAppliance(
+      context,
+      plaintextOrigin,
+    );
+
+  // Even a fixture prepared to return a valid
+  // session must not be contacted over HTTP.
+  fixture.session = createSession();
+
+  await page.goto(
+    `${plaintextOrigin}/devices`,
+  );
+
+  await expect(
+    page.getByRole("heading", {
+      name: "Authentication unavailable",
+    }),
+  ).toBeVisible();
+
+  await expect(
+    navigation(page),
+  ).toHaveCount(0);
+
+  await expect(
+    loginHeading(page),
+  ).toHaveCount(0);
+
+  await expect(
+    page.getByLabel("Username"),
+  ).toHaveCount(0);
+
+  await expect(
+    page.getByLabel("Password"),
+  ).toHaveCount(0);
+
+  expect(
+    fixture.managementRequests,
+  ).toBe(0);
+
+  expect(
+    fixture.sessionReads,
+  ).toBe(0);
+
+  expect(
+    fixture.loginRequests,
+  ).toBe(0);
+
+  expect(
+    fixture.activityRequests,
+  ).toBe(0);
+
+  expect(
+    fixture.deviceReads,
+  ).toBe(0);
+
+  // Retrying authentication must not bypass
+  // the browser HTTPS requirement.
+  await page.getByRole("button", {
+    name: "Check session again",
+  }).click();
+
+  await expect(
+    page.getByRole("heading", {
+      name: "Authentication unavailable",
+    }),
+  ).toBeVisible();
+
+  expect(
+    fixture.managementRequests,
+  ).toBe(0);
+
+  await expect(
+    navigation(page),
+  ).toHaveCount(0);
+});
+test("reports mandatory authentication on the System page", async ({
+  context,
+  page,
+}) => {
+  const fixture =
+    await installMockAppliance(context);
+
+  await page.goto("/system");
+
+  await expect(
+    loginHeading(page),
+  ).toBeVisible();
+
+  await expect(
+    navigation(page),
+  ).toHaveCount(0);
+
+  await signIn(page);
+
+  await expect(
+    page.getByRole("heading", {
+      name: "System",
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  await expect(page).toHaveURL(
+    `${ORIGIN}/system`,
+  );
+
+  const managementSection =
+    page.locator("section").filter({
+      has: page.getByRole("heading", {
+        name: "Management access",
+        exact: true,
+      }),
+    });
+
+  await expect(
+    managementSection,
+  ).toBeVisible();
+
+  await expect(
+    managementSection.getByText(
+      "Administrator authentication",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+
+  await expect(
+    managementSection.getByText(
+      "Required",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+
+  await expect(
+    managementSection.getByText(
+      "HTTPS",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+
+  await expect(
+    managementSection.getByText(
+      "Unsupported",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+
+  expect(
+    fixture.loginRequests,
+  ).toBe(1);
 });

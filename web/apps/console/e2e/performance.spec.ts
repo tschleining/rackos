@@ -2,7 +2,7 @@
 import {
   expect,
   test,
-} from "@playwright/test";
+} from "./authenticated";
 
 import type {
   Device,

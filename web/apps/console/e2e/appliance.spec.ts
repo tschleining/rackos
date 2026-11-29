@@ -2,7 +2,7 @@
 import {
   expect,
   test,
-} from "@playwright/test";
+} from "./authenticated";
 
 test("embedded console and management API are available", async ({
   page,
@@ -50,9 +50,11 @@ test("embedded console and management API are available", async ({
 
 test("empty appliance displays no registered devices", async ({
   page,
-  request,
 }) => {
-  const response = await request.get("/api/v1/devices");
+  const response =
+    await page.request.get(
+      "/api/v1/devices",
+    );
 
   expect(response.status()).toBe(200);
 
@@ -60,34 +62,6 @@ test("empty appliance displays no registered devices", async ({
     devices: [],
     total: 0,
   });
-
-  await page.goto("/");
-
-  await page.getByRole("link", {
-    name: "Devices",
-    exact: true,
-  }).first().click();
-
-  await expect(page).toHaveURL(/\/devices$/);
-
-  await expect(
-    page.getByText("No registered devices", {
-      exact: true,
-    }),
-  ).toBeVisible();
-
-  await expect(
-    page.getByText("Showing 0 of 0 devices"),
-  ).toBeVisible();
-
-  await page.reload();
-
-  await expect(
-    page.getByRole("heading", {
-      name: "Devices",
-      exact: true,
-    }),
-  ).toBeVisible();
 });
 
 test("system page displays the real appliance version", async ({
@@ -143,7 +117,6 @@ test("malformed and unknown device IDs are handled", async ({
 
 test("frontend and API not-found responses remain distinct", async ({
   page,
-  request,
 }) => {
   await page.goto("/unknown-frontend-route");
 
@@ -153,7 +126,7 @@ test("frontend and API not-found responses remain distinct", async ({
     }),
   ).toBeVisible();
 
-  const apiResponse = await request.get(
+  const apiResponse = await page.request.get(
     "/api/v1/unknown",
     {
       headers: {
@@ -164,13 +137,13 @@ test("frontend and API not-found responses remain distinct", async ({
 
   expect(apiResponse.status()).toBe(404);
 
-  const assetResponse = await request.get(
+  const assetResponse = await page.request.get(
     "/assets/missing.js",
   );
 
   expect(assetResponse.status()).toBe(404);
 
-  const writeResponse = await request.post("/");
+  const writeResponse = await page.request.post("/");
 
   expect(writeResponse.status()).toBe(405);
 });

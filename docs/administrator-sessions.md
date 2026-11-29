@@ -178,9 +178,22 @@ Offline administrator password recovery atomically replaces credentials and inva
 
 Future administrator disablement and online password change operations must also invalidate sessions atomically.
 
-Frontend authentication integration, browser-level security testing, and live daemon authentication enforcement remain pending.
+The running RackOS daemon enforces administrator authentication
+for protected management endpoints.
 
-RackOS does not yet provide a complete production administrator security boundary.
+Administrator authentication endpoints, protected management
+requests, startup invalidation, and background session maintenance
+share one persistent session repository instance.
+
+The web console requires a verified administrator session
+before mounting protected application components.
+
+Integrated HTTPS browser regression tests exercise secure cookie
+handling, login, logout, session restoration, cross-tab synchronization,
+and persistent session revocation.
+
+RackOS remains pre-alpha software. Remote management and
+operation-specific administrator authorization remain unsupported.
 
 See [Management Authentication](management-authentication.md) for the authentication API contract, security policy, and current implementation status.
 

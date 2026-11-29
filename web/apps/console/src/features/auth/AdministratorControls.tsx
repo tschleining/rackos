@@ -14,8 +14,8 @@ import {
 export function AdministratorControls() {
   const auth = useContext(AuthContext);
 
-  // Preserve compatibility with the existing
-  // unauthenticated development console.
+// Administrator controls must never render
+// without an authenticated administrator.
   if (
     auth === null ||
     auth.state.status !== "authenticated"

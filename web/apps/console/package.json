@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "../../../scripts/test-console-https.sh"
   },
   "dependencies": {
     "@rackos/api-client": "0.1.0",
