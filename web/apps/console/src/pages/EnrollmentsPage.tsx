@@ -35,6 +35,10 @@ import {
 } from "../features/enrollment/EnrollmentStateBadge";
 
 import {
+  EnrollmentMetadata,
+} from "../features/enrollment/EnrollmentMetadata";
+
+import {
   useEnrollments,
 } from "../hooks/useEnrollments";
 
@@ -184,7 +188,7 @@ export function EnrollmentsPage() {
 
             <p className="mt-1 text-sm text-rack-muted">
               Requests are ordered by submission time,
-              newest first.
+              newest first. Agent metadata is unverified.
             </p>
           </div>
 
@@ -315,14 +319,23 @@ export function EnrollmentsPage() {
                         to={`/enrollments/${record.id}`}
                         className="break-all font-medium text-rack-accent hover:underline"
                       >
-                        {record.hostname}
+                        <EnrollmentMetadata value={record.hostname} />
                       </Link>
 
                       <p className="mt-1 break-all text-xs text-rack-muted">
-                        {record.os} / {record.architecture}
+                        <EnrollmentMetadata
+                          value={record.os}
+                        />
+                        {" / "}
+                        <EnrollmentMetadata
+                          value={record.architecture}
+                        />
                       </p>
 
-                      <p className="mt-1 break-all font-mono text-xs text-rack-muted">
+                      <p
+                        dir="ltr"
+                        className="mt-1 break-all font-mono text-xs text-rack-muted"
+                      >
                         {record.id}
                       </p>
                     </td>
@@ -334,7 +347,7 @@ export function EnrollmentsPage() {
                     </td>
 
                     <td className="max-w-40 px-4 py-4 break-all text-rack-muted">
-                      {record.agent_version}
+                      <EnrollmentMetadata value={record.agent_version} />
                     </td>
 
                     <td className="px-4 py-4 whitespace-nowrap text-rack-muted">

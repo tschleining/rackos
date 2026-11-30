@@ -812,3 +812,110 @@ describe("Enrollment authentication and cancellation", () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 });
+describe("Enrollment metadata validation", () => {
+  it.each([
+    " leading-space",
+    "trailing-space ",
+    "   ",
+    "\u00A0hostname",
+    "hostname\u2003",
+    "host\u0000name",
+    "host\u0085name",
+    "host\uD800name",
+    "host\uDC00name",
+  ])("rejects malformed metadata %#", async (hostname) => {
+    const { api, fetcher } = createTestClient();
+
+    fetcher.mockResolvedValue(
+      jsonResponse({
+        ...pending,
+        hostname,
+      }),
+    );
+
+    await expect(
+      api.getEnrollment(enrollmentID),
+    ).rejects.toMatchObject({
+      kind: "invalid-response",
+    });
+  });
+
+  it.each([
+    "普通话-host",
+    "خادم",
+    "שרת",
+    "café",
+    "node-😀",
+    "host with spaces",
+    "host\u202Ename",
+    "\uFEFFhostname",
+    "é".repeat(127),
+  ])("preserves supported Unicode metadata %#", async (hostname) => {
+    const { api, fetcher } = createTestClient();
+
+    const record = {
+      ...pending,
+      hostname,
+    };
+
+    fetcher.mockResolvedValue(
+      jsonResponse(record),
+    );
+
+    await expect(
+      api.getEnrollment(enrollmentID),
+    ).resolves.toEqual(record);
+  });
+
+  it("rejects a malformed record in an enrollment page", async () => {
+    const { api, fetcher } = createTestClient();
+
+    fetcher.mockResolvedValue(
+      jsonResponse({
+        enrollments: [
+          {
+            ...pending,
+            agent_version: " version",
+          },
+        ],
+        next_cursor: null,
+      }),
+    );
+
+    await expect(
+      api.getEnrollments(),
+    ).rejects.toMatchObject({
+      kind: "invalid-response",
+    });
+  });
+
+  it("enforces metadata limits in UTF-8 bytes", async () => {
+    const { api, fetcher } = createTestClient();
+
+    const valid = {
+      ...pending,
+      os: "😀".repeat(16),
+    };
+
+    fetcher.mockResolvedValueOnce(
+      jsonResponse(valid),
+    );
+
+    fetcher.mockResolvedValueOnce(
+      jsonResponse({
+        ...valid,
+        os: "😀".repeat(17),
+      }),
+    );
+
+    await expect(
+      api.getEnrollment(enrollmentID),
+    ).resolves.toEqual(valid);
+
+    await expect(
+      api.getEnrollment(enrollmentID),
+    ).rejects.toMatchObject({
+      kind: "invalid-response",
+    });
+  });
+});

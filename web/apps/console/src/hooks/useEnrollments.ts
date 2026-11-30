@@ -45,6 +45,15 @@ export function useEnrollment(
     queryFn: ({ signal }) =>
       api.getEnrollment(enrollmentID, { signal }),
 
+    // Decision eligibility requires an
+    // authoritative read after each route mount.
+    refetchOnMount: "always",
+
+    // Let each refresh settle independently.
+    // Polling, reconnect and explicit refresh
+    // provide subsequent read opportunities.
+    retry: false,
+
     refetchInterval: 5_000,
   });
 }

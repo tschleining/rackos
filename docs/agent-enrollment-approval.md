@@ -1092,3 +1092,94 @@ local terminal cleanup.
 
 The suite continues to require exactly one registered
 device across one approved and one rejected enrollment.
+
+### Enrollment Confirmation and Connectivity Hardening
+
+Administrator confirmation is bound to the exact enrollment
+request identity, agent metadata, submission timestamp,
+and enrollment deadline originally reviewed.
+
+A confirmation is invalidated when the reviewed information
+changes or the request leaves the pending state.
+
+A previously invalidated confirmation must not automatically
+reappear following a subsequent enrollment response.
+
+Identical authoritative refreshes preserve an open
+confirmation dialog.
+
+Confirmation dialogs display the full request identity,
+hostname, platform, agent version, and enrollment deadline.
+
+Individual enrollment detail queries perform an authoritative
+read whenever the detail route is mounted.
+
+Cached enrollment information may be displayed during
+refresh but cannot authorize an enrollment decision.
+
+Individual enrollment detail queries do not automatically
+retry failed reads. Polling, reconnection, and explicit
+refresh provide subsequent read opportunities.
+
+Connectivity loss during post-decision verification must
+release the decision operation rather than leave the
+interface indefinitely busy.
+
+Interrupted verification keeps further decisions unavailable
+until a successful authoritative refresh.
+
+Recovery reads must never repeat an earlier approval or
+rejection request.
+
+### Unverified Metadata Presentation
+
+Enrollment API response validation enforces UTF-8 byte
+limits, rejects malformed Unicode strings and control
+characters, and rejects leading or trailing Unicode
+whitespace.
+
+The console preserves the original enrollment metadata
+in its application state and confirmation identity.
+
+Displayed agent metadata is directionally isolated from
+surrounding interface content.
+
+Invisible Unicode formatting characters are represented
+using explicit Unicode code point markers.
+
+Literal backslashes are escaped to distinguish supplied
+metadata from generated character markers.
+
+These presentation safeguards apply to enrollment queues,
+individual request details, and confirmation dialogs.
+
+Ordinary international text remains supported.
+
+Metadata presentation safeguards do not establish agent
+identity or prevent every visually similar Unicode character
+from being used for impersonation.
+
+Administrators must independently verify the complete
+enrollment request identity.
+
+### Integrated Connectivity Regression Validation
+
+The production HTTPS enrollment browser suite verifies
+connectivity interruption following a committed
+administrator approval.
+
+The original decision request is processed by the actual
+appliance.
+
+The test interrupts the subsequent authoritative read
+using browser network controls.
+
+The console must release its busy state, prevent further
+decisions, and allow authoritative verification after
+connectivity is restored.
+
+Recovering enrollment information must not replay the
+original decision mutation.
+
+The original agent must subsequently complete enrollment
+using its existing persisted recovery state.

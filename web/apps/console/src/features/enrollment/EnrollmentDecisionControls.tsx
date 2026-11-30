@@ -24,6 +24,10 @@ import {
 import { api } from "../../app/services";
 
 import {
+  EnrollmentMetadata,
+} from "./EnrollmentMetadata";
+
+import {
   StatusNotice,
 } from "../../components/StatusNotice";
 
@@ -36,6 +40,30 @@ import {
 } from "../../lib/apiErrors";
 
 type DecisionAction = "approve" | "reject";
+
+type DecisionConfirmation = {
+  action: DecisionAction;
+  identity: string;
+};
+
+// Bind administrator confirmation to the exact
+// request information that was originally reviewed.
+//
+// Array serialization avoids ambiguous delimiter
+// concatenation between agent-supplied fields.
+function confirmationIdentity(
+  record: Enrollment,
+): string {
+  return JSON.stringify([
+    record.id,
+    record.hostname,
+    record.os,
+    record.architecture,
+    record.agent_version,
+    record.created_at,
+    record.expires_at,
+  ]);
+}
 
 type DecisionNotice = {
   tone: "info" | "warning" | "error";
@@ -222,7 +250,7 @@ function ConfirmationDialog({
           </dt>
 
           <dd className="mt-1 break-all font-medium">
-            <bdi>{record.hostname}</bdi>
+            <EnrollmentMetadata value={record.hostname} />
           </dd>
         </div>
 
@@ -247,9 +275,34 @@ function ConfirmationDialog({
           </dt>
 
           <dd className="mt-1 break-all">
-            <bdi>{record.os}</bdi>
+            <EnrollmentMetadata value={record.os} />
             {" / "}
-            <bdi>{record.architecture}</bdi>
+            <EnrollmentMetadata value={record.architecture} />
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-rack-muted">
+            Agent version
+          </dt>
+
+          <dd className="mt-1 break-all">
+            <EnrollmentMetadata
+              value={record.agent_version}
+            />
+          </dd>
+        </div>
+
+        <div>
+          <dt className="text-xs text-rack-muted">
+            Enrollment deadline
+          </dt>
+
+          <dd className="mt-1 break-all">
+            <time dateTime={record.expires_at}>
+              {new Date(
+                record.expires_at,
+              ).toLocaleString()}
+            </time>
           </dd>
         </div>
       </dl>
@@ -312,7 +365,7 @@ export function EnrollmentDecisionControls({
   const queryClient = useQueryClient();
 
   const [selected, setSelected] =
-    useState<DecisionAction | null>(null);
+    useState<DecisionConfirmation | null>(null);
 
   const [busy, setBusy] =
     useState(false);
@@ -332,6 +385,9 @@ export function EnrollmentDecisionControls({
   const requestController =
     useRef<AbortController | null>(null);
 
+  const refreshController =
+    useRef<AbortController | null>(null);
+
   useLayoutEffect(() => {
     active.current = true;
 
@@ -341,11 +397,37 @@ export function EnrollmentDecisionControls({
       // Client cancellation cannot undo a decision
       // already committed by the appliance.
       requestController.current?.abort();
+      refreshController.current?.abort();
     };
   }, []);
 
   const pending =
     record.state === "pending";
+
+  const identity =
+    confirmationIdentity(record);
+
+  const matchingConfirmation =
+    selected !== null &&
+    selected.identity === identity;
+
+  // Permanently retire the previous confirmation
+  // when the request changes or leaves pending.
+  //
+  // A later pending response must not reopen an
+  // already invalidated confirmation.
+  useLayoutEffect(() => {
+    if (
+      selected !== null &&
+      (!pending || !matchingConfirmation)
+    ) {
+      setSelected(null);
+    }
+  }, [
+    selected,
+    pending,
+    matchingConfirmation,
+  ]);
 
   const canDecide =
     pending &&
@@ -355,10 +437,17 @@ export function EnrollmentDecisionControls({
 
   const canConfirm =
     canDecide &&
-    selected !== null;
+    matchingConfirmation;
 
   async function refreshAuthoritativeState():
     Promise<boolean> {
+    if (
+      !active.current ||
+      !onlineManager.isOnline()
+    ) {
+      return false;
+    }
+
     try {
       // Cancel reads that may have started before
       // the decision completed.
@@ -385,7 +474,77 @@ export function EnrollmentDecisionControls({
         return false;
       }
 
-      return await onRefresh();
+      const controller =
+        new AbortController();
+
+      refreshController.current = controller;
+
+      const interrupted = new Promise<boolean>(
+        (resolve) => {
+          controller.signal.addEventListener(
+            "abort",
+            () => {
+              // Resolve the recovery operation even
+              // if the query's refetch promise has
+              // paused while waiting for connectivity.
+              resolve(false);
+
+              if (active.current) {
+                // Cancel only the enrollment detail
+                // query. Do not affect unrelated
+                // management queries or mutations.
+                void queryClient.cancelQueries({
+                  queryKey: enrollmentKeys.detail(record.id),
+                  exact: true,
+                }).catch(() => {
+                  // Recovery already failed closed.
+                });
+              }
+            },
+            { once: true },
+          );
+        },
+      );
+
+      // Subscribe before dispatch so connectivity
+      // changes during onRefresh cannot be missed.
+      const unsubscribe =
+        onlineManager.subscribe((online) => {
+          if (!online) {
+            controller.abort();
+          }
+        });
+
+      try {
+        if (
+          !active.current ||
+          !onlineManager.isOnline()
+        ) {
+          controller.abort();
+          return false;
+        }
+
+        const refreshed = await Promise.race([
+          interrupted,
+          onRefresh(),
+        ]);
+
+        return (
+          refreshed &&
+          !controller.signal.aborted &&
+          active.current &&
+          onlineManager.isOnline()
+        );
+      } finally {
+        unsubscribe();
+
+        if (
+          refreshController.current ===
+          controller
+        ) {
+          refreshController.current = null;
+        }
+      }
     } catch {
       return false;
     }
@@ -397,7 +556,7 @@ export function EnrollmentDecisionControls({
     if (
       !active.current ||
       !canConfirm ||
-      selected !== action ||
+      selected?.action !== action ||
       operationLock.current
     ) {
       return;
@@ -603,7 +762,10 @@ export function EnrollmentDecisionControls({
               type="button"
               disabled={!canDecide}
               onClick={() => {
-                setSelected("approve");
+                setSelected({
+                  action: "approve",
+                  identity,
+                });
               }}
               className={approveButtonClass}
             >
@@ -619,7 +781,10 @@ export function EnrollmentDecisionControls({
               type="button"
               disabled={!canDecide}
               onClick={() => {
-                setSelected("reject");
+                setSelected({
+                  action: "reject",
+                  identity,
+                });
               }}
               className={rejectButtonClass}
             >
@@ -634,16 +799,20 @@ export function EnrollmentDecisionControls({
         </>
       )}
 
-      {selected !== null && pending && (
+      {selected !== null &&
+        pending &&
+        matchingConfirmation && (
         <ConfirmationDialog
           record={record}
-          action={selected}
+          action={selected.action}
           ready={canConfirm}
           onCancel={() => {
             setSelected(null);
           }}
           onConfirm={() => {
-            void submitDecision(selected);
+            void submitDecision(
+              selected.action,
+            );
           }}
         />
       )}

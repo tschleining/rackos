@@ -36,6 +36,10 @@ import {
   EnrollmentDecisionControls,
 } from "../src/features/enrollment/EnrollmentDecisionControls";
 
+import {
+  formatEnrollmentMetadata,
+} from "../src/features/enrollment/EnrollmentMetadata";
+
 const enrollmentID =
   "0000000000000000000000000000001a";
 
@@ -170,6 +174,7 @@ afterEach(() => {
   }
 
   vi.restoreAllMocks();
+  onlineManager.setOnline(true);
 });
 
 function renderControls(
@@ -215,6 +220,7 @@ function renderControls(
   return {
     ...rendered,
 
+    client,
     refresh,
 
     update(
@@ -726,5 +732,495 @@ describe("Enrollment decision submission", () => {
 
     expect(approve).toHaveBeenCalledOnce();
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+describe("Enrollment confirmation identity binding", () => {
+  it.each([
+    approved,
+    rejected,
+    completed,
+    {
+      ...pending,
+      state: "expired" as const,
+    },
+  ])(
+    "discards confirmation after observing $state",
+    (record) => {
+      const approve = vi.spyOn(
+        api,
+        "approveEnrollment",
+      );
+
+      const { update } = renderControls();
+
+      openConfirmation("Approve");
+
+      update(record);
+
+      expect(
+        screen.queryByRole("dialog"),
+      ).toBeNull();
+
+      // Simulate an unexpected subsequent pending
+      // response. The original confirmation must
+      // not silently become actionable again.
+      update(pending);
+
+      expect(
+        screen.queryByRole("dialog"),
+      ).toBeNull();
+
+      expect(
+        disabledButton("Approve"),
+      ).toBe(false);
+
+      expect(approve).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      field: "hostname",
+      value: "different-host",
+    },
+    {
+      field: "os",
+      value: "different-os",
+    },
+    {
+      field: "architecture",
+      value: "arm64",
+    },
+    {
+      field: "agent_version",
+      value: "different-version",
+    },
+    {
+      field: "expires_at",
+      value: "2026-11-30T13:00:00Z",
+    },
+  ] as const)(
+    "discards confirmation when $field changes",
+    ({ field, value }) => {
+      const approve = vi.spyOn(
+        api,
+        "approveEnrollment",
+      );
+
+      const { update } = renderControls();
+
+      openConfirmation("Approve");
+
+      update({
+        ...pending,
+        [field]: value,
+      });
+
+      expect(
+        screen.queryByRole("dialog"),
+      ).toBeNull();
+
+      expect(approve).not.toHaveBeenCalled();
+
+      // A fresh explicit confirmation is allowed
+      // once current information is available.
+      expect(
+        openConfirmation("Approve"),
+      ).toBeTruthy();
+    },
+  );
+
+  it("preserves confirmation across an identical refresh", () => {
+    const approve = vi.spyOn(
+      api,
+      "approveEnrollment",
+    );
+
+    const { update } = renderControls();
+
+    openConfirmation("Approve");
+
+    update({ ...pending }, false);
+
+    expect(
+      disabledButton("Approve enrollment"),
+    ).toBe(true);
+
+    update({ ...pending }, true);
+
+    expect(
+      screen.getByRole("dialog"),
+    ).toBeTruthy();
+
+    expect(
+      disabledButton("Approve enrollment"),
+    ).toBe(false);
+
+    expect(approve).not.toHaveBeenCalled();
+  });
+});
+describe("Enrollment decision refresh recovery", () => {
+  it("releases the operation when connectivity is lost during refresh", async () => {
+    vi.mocked(onlineManager.isOnline)
+      .mockRestore();
+
+    onlineManager.setOnline(true);
+
+    const approve = vi.spyOn(
+      api,
+      "approveEnrollment",
+    ).mockRejectedValue(
+      new APIError(
+        "timeout",
+        "Management request timed out",
+      ),
+    );
+
+    const { client, refresh } =
+      renderControls();
+
+    const cancelQueries = vi.spyOn(
+      client,
+      "cancelQueries",
+    );
+
+    let resolveInterruptedRefresh!:
+      (value: boolean) => void;
+
+    refresh.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveInterruptedRefresh = resolve;
+        }),
+    );
+
+    const dialog = openConfirmation("Approve");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Approve enrollment",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+
+    // The decision has already returned an
+    // uncertain result. Interrupt only the read.
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+
+    const retry = await screen.findByRole(
+      "button",
+      {
+        name: "Refresh enrollment state",
+      },
+    );
+
+    expect(
+      screen.queryByText(
+        /Submitting or refreshing enrollment/,
+      ),
+    ).toBeNull();
+
+    expect(disabledButton("Approve")).toBe(true);
+    expect(disabledButton("Reject")).toBe(true);
+
+    expect(
+      cancelQueries,
+    ).toHaveBeenCalledTimes(2);
+
+    expect(
+      cancelQueries,
+    ).toHaveBeenLastCalledWith({
+      queryKey: [
+        "enrollments",
+        "detail",
+        enrollmentID,
+      ],
+      exact: true,
+    });
+
+    // An offline recovery attempt must not
+    // start another read or repeat the decision.
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: "Refresh enrollment state",
+        }),
+      ).toBeTruthy();
+    });
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(approve).toHaveBeenCalledOnce();
+
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+
+    // The next authoritative refresh fails.
+    refresh.mockResolvedValueOnce(false);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Refresh enrollment state",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalledTimes(2);
+
+      expect(
+        screen.getByRole("button", {
+          name: "Refresh enrollment state",
+        }),
+      ).toBeTruthy();
+    });
+
+    // A late result from the original interrupted
+    // refresh must not restore decision eligibility.
+    await act(async () => {
+      resolveInterruptedRefresh(true);
+    });
+
+    expect(disabledButton("Approve")).toBe(true);
+    expect(disabledButton("Reject")).toBe(true);
+
+    // Only a new successful refresh restores
+    // decision eligibility.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Refresh enrollment state",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalledTimes(3);
+      expect(disabledButton("Approve")).toBe(false);
+      expect(disabledButton("Reject")).toBe(false);
+    });
+
+    expect(approve).toHaveBeenCalledOnce();
+  });
+
+  it("handles connectivity loss at refresh dispatch", async () => {
+    vi.mocked(onlineManager.isOnline)
+      .mockRestore();
+
+    onlineManager.setOnline(true);
+
+    const reject = vi.spyOn(
+      api,
+      "rejectEnrollment",
+    ).mockRejectedValue(
+      new APIError(
+        "network",
+        "Management request failed",
+      ),
+    );
+
+    const { refresh } = renderControls();
+
+    refresh.mockImplementationOnce(() => {
+      // Connectivity changes immediately as the
+      // authoritative read is being dispatched.
+      onlineManager.setOnline(false);
+
+      return new Promise<boolean>(() => {
+        // Simulate a paused query that cannot
+        // settle until connectivity returns.
+      });
+    });
+
+    const dialog = openConfirmation("Reject");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Reject enrollment",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Refresh enrollment state",
+      }),
+    ).toBeTruthy();
+
+    expect(disabledButton("Approve")).toBe(true);
+    expect(disabledButton("Reject")).toBe(true);
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(reject).toHaveBeenCalledOnce();
+
+    expect(
+      screen.queryByText(
+        /Submitting or refreshing enrollment/,
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps decisions blocked when the refresh rejects", async () => {
+    const approve = vi.spyOn(
+      api,
+      "approveEnrollment",
+    ).mockRejectedValue(
+      new APIError(
+        "timeout",
+        "Management request timed out",
+      ),
+    );
+
+    const { refresh } = renderControls();
+
+    refresh.mockRejectedValueOnce(
+      new Error("Refresh cancelled"),
+    );
+
+    const dialog = openConfirmation("Approve");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Approve enrollment",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Refresh enrollment state",
+      }),
+    ).toBeTruthy();
+
+    expect(disabledButton("Approve")).toBe(true);
+    expect(disabledButton("Reject")).toBe(true);
+
+    expect(approve).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+describe("Unverified enrollment metadata presentation", () => {
+  it.each([
+    ["rack-node-01", "rack-node-01"],
+    ["普通话", "普通话"],
+    ["خادم", "خادم"],
+    ["café", "café"],
+    ["node-😀", "node-😀"],
+    [
+      "host\u202Ename",
+      String.raw`host\u{202E}name`,
+    ],
+    [
+      "node\u200B01",
+      String.raw`node\u{200B}01`,
+    ],
+    [
+      "host\u2066name\u2069",
+      String.raw`host\u{2066}name\u{2069}`,
+    ],
+    [
+      "host\u2028name",
+      String.raw`host\u{2028}name`,
+    ],
+    [
+      "host\uFEFFname",
+      String.raw`host\u{FEFF}name`,
+    ],
+    [
+      String.raw`host\u{202E}name`,
+      String.raw`host\\u{202E}name`,
+    ],
+  ])(
+    "renders metadata safely %#",
+    (value, expected) => {
+      expect(
+        formatEnrollmentMetadata(value),
+      ).toBe(expected);
+    },
+  );
+
+  it("isolates untrusted metadata inside confirmation dialogs", () => {
+    const approve = vi.spyOn(
+      api,
+      "approveEnrollment",
+    );
+
+    const record: Enrollment = {
+      ...pending,
+      hostname: "host\u202Ename",
+      os: "خادم",
+      architecture: "amd\u200B64",
+      agent_version: "0.1\u2066.0\u2069",
+    };
+
+    renderControls(record);
+
+    const dialog = openConfirmation("Approve");
+
+    for (const value of [
+      String.raw`host\u{202E}name`,
+      "خادم",
+      String.raw`amd\u{200B}64`,
+      String.raw`0.1\u{2066}.0\u{2069}`,
+    ]) {
+      const element =
+        within(dialog).getByText(value);
+
+      expect(
+        element.tagName.toLowerCase(),
+      ).toBe("bdi");
+
+      expect(
+        element.getAttribute("dir"),
+      ).toBe("auto");
+    }
+
+    expect(
+      within(dialog)
+        .getByText(enrollmentID)
+        .getAttribute("dir"),
+    ).toBe("ltr");
+
+    expect(
+      within(dialog).getByText(
+        "Enrollment deadline",
+      ),
+    ).toBeTruthy();
+
+    expect(
+      within(dialog).getByText(
+        /Agent metadata is unverified/,
+      ),
+    ).toBeTruthy();
+
+    expect(approve).not.toHaveBeenCalled();
+
+    // Presentation must not alter the
+    // original enrollment information.
+    expect(record.hostname).toBe(
+      "host\u202Ename",
+    );
+  });
+
+  it("renders markup-like metadata as text", () => {
+    const hostname =
+      "<img src=x onerror=alert(1)>";
+
+    renderControls({
+      ...pending,
+      hostname,
+    });
+
+    const dialog = openConfirmation("Approve");
+
+    expect(
+      within(dialog).getByText(hostname),
+    ).toBeTruthy();
+
+    expect(
+      dialog.querySelector("img"),
+    ).toBeNull();
   });
 });
