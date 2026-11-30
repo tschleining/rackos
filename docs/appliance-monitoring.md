@@ -1,13 +1,21 @@
 # Appliance-Native Monitoring
 
-Status: Monitoring foundation, network executors, and
-scheduler implemented; appliance lifecycle and management
-integration remain under development.
+Status: Monitoring foundation, network executors,
+scheduler, and appliance lifecycle integration
+implemented; management integration remains under
+development.
 
 ## Implementation Status
 
 The appliance-native monitoring foundation, network
-executors, and bounded scheduler are implemented.
+executors, bounded scheduler, and production monitoring
+service are implemented.
+
+The appliance daemon automatically starts the monitoring
+service after successful initialization.
+
+Outbound network access remains denied unless explicitly
+permitted through local appliance configuration.
 
 Implemented components include:
 
@@ -34,10 +42,17 @@ Implemented components include:
 - Coordinated scheduler shutdown and restart.
 - Sanitized scheduler failure diagnostics.
 - Scheduler and network executor integration tests.
+- Production monitoring service construction.
+- Environment-based destination network configuration.
+- Strict appliance startup configuration validation.
+- Automatic monitoring service startup.
+- Appliance monitoring lifecycle supervision.
+- Coordinated monitoring and appliance shutdown.
+- Monitoring persistence across appliance restarts.
+- Production service and daemon integration tests.
 
 The following components remain under development:
 
-- Appliance lifecycle integration.
 - Authenticated management API endpoints.
 - Administrator-authorized monitoring configuration.
 - Administrative audit integration.
@@ -192,6 +207,73 @@ discovery require separate implementation contracts.
 Application-level destination restrictions supplement,
 but do not replace, operating system network isolation,
 firewall rules, and trusted routing configuration.
+
+
+### Appliance Network Configuration
+
+Permitted monitoring destination networks are configured
+through the following appliance environment variable:
+
+| Variable | Default |
+| --- | --- |
+| RACKOS_MONITORING_ALLOWED_NETWORKS | Empty |
+
+An absent or explicitly empty environment variable
+constructs an empty destination policy.
+
+An empty destination policy denies all outbound
+monitoring connections.
+
+Multiple permitted networks are provided as a
+comma-separated list of canonical RFC 1918 IPv4
+CIDRs.
+
+For example:
+
+```bash
+RACKOS_MONITORING_ALLOWED_NETWORKS=192.168.1.0/24,10.10.20.0/24 \
+  ./bin/rackosd
+```
+
+Configuration accepts a maximum of 64 permitted
+network prefixes.
+
+Whitespace, empty list entries, trailing separators,
+noncanonical prefixes, duplicate prefixes, overlapping
+networks, nonprivate networks, and IPv6 prefixes
+are rejected.
+
+Configuration values are not automatically corrected
+or normalized.
+
+Invalid network configuration prevents appliance
+startup before database initialization.
+
+Validation applies to both environment-loaded and
+programmatically constructed appliance configurations.
+
+Configuration errors identify the environment variable
+without exposing its supplied value.
+
+The destination policy is immutable for the lifetime
+of the monitoring service.
+
+Changing permitted networks requires restarting the
+appliance with the updated configuration.
+
+The monitoring scheduler remains operational with
+an empty destination policy.
+
+Enabled checks rejected by the policy produce
+policy-denied execution results and unknown health
+without initiating outbound network connections.
+
+Configuring permitted networks does not create
+monitoring checks or initiate automatic discovery.
+
+Operators must explicitly authorize only the
+destination networks intended for monitoring.
+
 
 ### Configuration Validation
 
@@ -795,8 +877,11 @@ and waits for all workers to finish.
 Database transactions are not retained across individual
 network execution operations.
 
-The scheduler remains internal pending appliance
-lifecycle integration.
+The scheduler remains internal to the monitoring
+subsystem.
+
+The production monitoring service provides the
+lifecycle entry point used by the appliance daemon.
 
 ### Scheduler Result Publication and Failure Handling
 
@@ -905,6 +990,115 @@ monitoring workers until the scheduler has returned.
 Successfully committed monitoring results remain
 persisted after scheduler shutdown.
 
+
+### Production Monitoring Service
+
+The production monitoring service owns a single
+internal scheduler instance.
+
+Service construction requires a valid monitoring
+repository and structured logger.
+
+The service constructs its production network executor
+using the immutable appliance destination policy.
+
+Production certificate verification uses the operating
+system trust store.
+
+The production service does not expose test-only
+network connection or certificate verification
+overrides.
+
+Service construction does not start background
+operations.
+
+The service Run operation blocks until scheduler
+termination and completion of all outstanding workers.
+
+Concurrent service runs are rejected.
+
+The service may be restarted after its previous run
+has completely finished.
+
+The service does not own or close its database
+connection.
+
+### Appliance Lifecycle Integration
+
+The appliance validates monitoring destination
+configuration before database initialization.
+
+Administrator account verification and administrator
+session startup invalidation must complete before
+monitoring service initialization.
+
+The monitoring repository uses the existing appliance
+SQLite database.
+
+The monitoring service starts only after appliance
+initialization and successful management HTTPS and
+agent gRPC listener creation.
+
+The appliance operates one monitoring service instance.
+
+Monitoring operates independently of registered
+agents and performance retention configuration.
+
+An appliance without configured monitoring checks
+does not initiate monitoring connections.
+
+Disabled monitoring checks are not executed.
+
+An empty destination network policy does not prevent
+the scheduler from operating, but denies every
+outbound monitoring connection.
+
+The appliance supervises monitoring service termination
+alongside its existing network server lifecycle.
+
+Unexpected monitoring service termination initiates
+coordinated appliance shutdown.
+
+Unexpected monitoring termination is reported through
+a sanitized lifecycle error.
+
+Recoverable scheduler configuration read failures and
+individual execution or publication failures remain
+subject to the existing scheduler recovery behavior.
+
+Normal parent context cancellation and deadline
+expiration are not reported as unexpected monitoring
+service failures.
+
+Appliance shutdown cancels monitoring regardless of
+whether shutdown originates from parent cancellation,
+network server failure, or monitoring service failure.
+
+The appliance waits for the monitoring service to
+return before closing SQLite.
+
+Monitoring completion is not bounded by the network
+server shutdown deadline.
+
+Cancellation does not release ownership of outstanding
+network or database operations.
+
+The appliance must not close SQLite while monitoring
+workers retain outstanding operations.
+
+Terminal monitoring service failures are preserved
+alongside network server shutdown failures.
+
+Successfully committed monitoring results remain
+available after appliance shutdown and restart.
+
+Persisted enabled checks become eligible for execution
+when the scheduler starts again.
+
+Monitoring configuration and execution history are
+not discarded during normal appliance startup.
+
+
 ### Scheduler Integration Validation
 
 Scheduler integration tests exercise the real scheduler,
@@ -936,8 +1130,36 @@ and reopening.
 Scheduler shutdown completes before database resources
 are released.
 
-The scheduler is not yet automatically started by
-the appliance daemon.
+### Appliance Lifecycle Integration Validation
+
+Appliance lifecycle integration tests exercise the
+production monitoring service through the actual
+appliance daemon startup and shutdown function.
+
+Tests use isolated appliance databases and
+operating-system-assigned loopback listener ports.
+
+Integration coverage verifies:
+
+- Invalid monitoring configuration prevents database initialization.
+- Administrator initialization is required before monitoring startup.
+- Management and agent listener failures prevent monitoring startup.
+- Enabled persisted checks are automatically scheduled.
+- Empty destination policies deny outbound monitoring connections.
+- Restricted destination policies deny unauthorized destinations.
+- Policy-denied results establish unknown health.
+- Disabled checks do not generate execution history.
+- Monitoring terminates before appliance database closure.
+- Normal shutdown does not report a monitoring failure.
+- Appliance restart produces independent execution results.
+- Monitoring configuration and history survive appliance restart.
+- SQLite database integrity is preserved.
+
+Daemon-level tests use policy-denied executions to
+avoid initiating connections to external infrastructure.
+
+Successful TCP, HTTP, and HTTPS execution remains
+covered by controlled subsystem integration tests.
 
 ## Persistence
 
@@ -1147,8 +1369,14 @@ SQL statements.
 
 ## Administration
 
-Health-check configuration is exposed through the
+Health-check configuration will be exposed through the
 authenticated management API.
+
+Monitoring management endpoints and administrator
+mutation workflows are not yet implemented.
+
+The following requirements define the planned
+administrative security contract.
 
 Administrative mutations require:
 
@@ -1172,7 +1400,11 @@ execution diagnostics.
 
 ## Web Console
 
-The management console provides:
+Appliance-native monitoring visualization and
+configuration are not yet implemented in the
+management console.
+
+The planned management console functionality includes:
 
 - Health-check overview.
 - Current health state.
