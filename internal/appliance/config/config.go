@@ -24,16 +24,19 @@ type Config struct {
 	ManagementTLS bool
 
 	PerformanceRetention retention.Policy
+
+	MonitoringAllowedNetworks string
 }
 
 func Default() Config {
 	return Config{
-		HTTPAddr:             "127.0.0.1:8080",
-		GRPCAddr:             "127.0.0.1:50051",
-		DataDir:              "./data",
-		LogLevel:             slog.LevelInfo,
-		ManagementTLS:        true,
-		PerformanceRetention: retention.DefaultPolicy(),
+		HTTPAddr:                  "127.0.0.1:8080",
+		GRPCAddr:                  "127.0.0.1:50051",
+		DataDir:                   "./data",
+		LogLevel:                  slog.LevelInfo,
+		ManagementTLS:             true,
+		PerformanceRetention:      retention.DefaultPolicy(),
+		MonitoringAllowedNetworks: "",
 	}
 }
 
@@ -120,6 +123,16 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg.PerformanceRetention = policy
+
+	if value, exists := lookup(
+		"RACKOS_MONITORING_ALLOWED_NETWORKS",
+	); exists {
+		cfg.MonitoringAllowedNetworks = value
+	}
+
+	if _, err := cfg.MonitoringDestinationPolicy(); err != nil {
+		return Config{}, err
+	}
 
 	return cfg, nil
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/httpserver"
 	"github.com/tschleining/rackos/internal/appliance/identity"
 	"github.com/tschleining/rackos/internal/appliance/inventory"
+	"github.com/tschleining/rackos/internal/appliance/monitoring"
 	"github.com/tschleining/rackos/internal/appliance/performance"
 	"github.com/tschleining/rackos/internal/appliance/pki"
 	"github.com/tschleining/rackos/internal/appliance/retention"
@@ -76,6 +77,14 @@ func run(
 	if err := cfg.PerformanceRetention.Validate(); err != nil {
 		return fmt.Errorf(
 			"validate performance retention configuration: %w",
+			err,
+		)
+	}
+
+	monitoringPolicy, err := cfg.MonitoringDestinationPolicy()
+	if err != nil {
+		return fmt.Errorf(
+			"validate monitoring configuration: %w",
 			err,
 		)
 	}
@@ -232,6 +241,30 @@ func run(
 	performanceRepository := performance.NewRepository(db)
 
 	inventoryRepository := inventory.NewRepository(db)
+
+	monitoringRepository := monitoring.NewRepository(db)
+
+	monitoringService, err := monitoring.NewService(
+		monitoringRepository,
+		monitoringPolicy,
+		logger,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"initialize monitoring service: %w",
+			err,
+		)
+	}
+
+	logger.Info(
+		"Appliance monitoring service initialized",
+		"maximum_concurrent_executions",
+		monitoring.MaxConcurrentExecutions,
+		"reconcile_interval",
+		monitoring.SchedulerReconcileInterval.String(),
+		"destination_networks_configured",
+		cfg.MonitoringAllowedNetworks != "",
+	)
 
 	enrollmentRepository := enrollment.NewAdministrativeRepository(
 		db,
@@ -399,6 +432,57 @@ func run(
 		)
 	}
 
+	// Start appliance-native monitoring only after
+	// appliance initialization and listener setup
+	// have completed successfully.
+	monitoringCtx, cancelMonitoring :=
+		context.WithCancel(ctx)
+
+	monitoringDone := make(chan struct{})
+
+	// Written exclusively by the monitoring goroutine.
+	// Read only after monitoringDone has been closed.
+	var monitoringRunErr error
+
+	// Always join monitoring before releasing SQLite,
+	// including unexpected appliance exit paths.
+	defer func() {
+		cancelMonitoring()
+		<-monitoringDone
+	}()
+
+	go func() {
+		defer close(monitoringDone)
+
+		err := monitoringService.Run(monitoringCtx)
+
+		contextErr := monitoringCtx.Err()
+
+		// A normal cancellation or parent deadline
+		// is not an unexpected service failure.
+		if err != nil &&
+			contextErr != nil &&
+			errors.Is(err, contextErr) {
+			return
+		}
+
+		// Any other termination, including an
+		// unexpected nil return, is a service failure.
+		//
+		// Do not expose internal execution diagnostics.
+		monitoringRunErr = errors.New(
+			"monitoring service stopped unexpectedly",
+		)
+
+		logger.Error(
+			"Appliance monitoring service stopped unexpectedly",
+		)
+	}()
+
+	logger.Info(
+		"Appliance monitoring service started",
+	)
+
 	type serverResult struct {
 		name string
 		err  error
@@ -460,11 +544,23 @@ func run(
 			)
 		}
 
+	case <-monitoringDone:
+		// Monitoring termination initiates coordinated
+		// appliance shutdown.
+		//
+		// Its final error is collected after all
+		// services have been stopped.
+
 	case <-ctx.Done():
 	}
 
 	logger.Info("Shutting down RackOS appliance")
 	cancelSessionMaintenance()
+
+	// Cancel monitoring even when shutdown originates
+	// from a network server failure rather than the
+	// appliance parent context.
+	cancelMonitoring()
 
 	// Cancel retention even when shutdown was
 	// caused by a network server failure rather
@@ -522,6 +618,25 @@ func run(
 	// Wait for retention to finish before allowing
 	// run to return and close the SQLite database.
 	<-retentionDone
+
+	// Monitoring retains ownership of outstanding
+	// executions until network operations and result
+	// publication have finished.
+	//
+	// Cancellation alone does not establish that
+	// monitoring has completed.
+	<-monitoringDone
+
+	logger.Info(
+		"Appliance monitoring service stopped",
+	)
+
+	// Preserve both network server failures and
+	// unexpected monitoring termination.
+	runErr = errors.Join(
+		runErr,
+		monitoringRunErr,
+	)
 
 	if runErr != nil {
 		return runErr

@@ -9,7 +9,16 @@ administrator-approved agent enrollment, heartbeat monitoring,
 hardware inventory persistence, native performance
 collection, historical performance reporting, configurable
 automatic retention, read-only storage administration,
+appliance-native TCP, HTTP, and verified HTTPS monitoring,
 and an embedded browser-based management console.
+
+The appliance-native monitoring scheduler operates
+independently of registered agents and integrates with
+the appliance startup and shutdown lifecycle.
+
+Administrative configuration and visualization of native
+health checks through the management API and web console
+remain under development.
 
 The authenticated management console supports agent
 enrollment approval and rejection, registered device
@@ -247,7 +256,7 @@ Development roadmap
 - [x] Establish the appliance-native monitoring foundation
 - [x] Implement TCP and HTTP/HTTPS health-check execution
 - [x] Implement the appliance-native monitoring scheduler
-- [ ] Integrate native monitoring with the appliance lifecycle
+- [x] Integrate native monitoring with the appliance lifecycle
 - [ ] Integrate native monitoring with the management API
 - [ ] Integrate native monitoring with the web console
 - [ ] Implement the first Proxmox connector
@@ -531,6 +540,60 @@ See [Management API](docs/management-api.md) for authenticated API usage example
 Do not expose management services through a reverse proxy, port forwarding, or other remote access mechanism.
 
 
+#### Appliance-Native Monitoring
+
+RackOS automatically starts its native monitoring
+scheduler as part of the appliance lifecycle.
+
+The scheduler executes enabled, persisted health checks
+independently of registered monitoring agents.
+
+Supported check types include:
+
+- TCP connection establishment.
+- HTTP response status verification.
+- HTTPS response status and certificate identity verification.
+
+Outbound monitoring connections are denied by default.
+
+Explicitly permit selected private IPv4 destination
+networks through local appliance configuration:
+
+```bash
+RACKOS_MONITORING_ALLOWED_NETWORKS=192.168.1.0/24,10.10.20.0/24 \
+  ./bin/rackosd
+```
+
+Replace the example networks with the specific networks
+that the appliance is authorized to monitor.
+
+| Environment Variable | Default |
+| --- | --- |
+| RACKOS_MONITORING_ALLOWED_NETWORKS | Empty (deny all destinations) |
+
+The configuration accepts comma-separated, canonical
+RFC 1918 IPv4 CIDRs.
+
+Invalid, duplicate, overlapping, or nonprivate network
+prefixes prevent appliance startup.
+
+Loopback, link-local, broadcast, multicast, public,
+and appliance-owned addresses remain prohibited.
+
+Destination authorization is enforced during execution
+and at the outbound connection boundary.
+
+The network configuration does not create health checks
+or automatically discover infrastructure.
+
+Health-check creation, administration, and visualization
+through supported management interfaces remain under
+development.
+
+See [Appliance-Native Monitoring](docs/appliance-monitoring.md)
+for the complete implementation and security contract.
+
+
 #### Historical Performance Retention
 
 Automatic historical performance retention is available
@@ -703,6 +766,16 @@ The currently implemented security controls include:
 - Browser frame embedding restrictions.
 - Restricted static asset serving.
 - Sanitized frontend request error presentation.
+- Deny-by-default outbound monitoring network policy.
+- Explicit operator-configured private IPv4 destination allowlists.
+- Strict monitoring network configuration validation.
+- Runtime rejection of appliance-owned destination addresses.
+- Protected outbound monitoring connections.
+- Verified outbound HTTPS certificate chains and server identities.
+- Monitoring redirect and environment proxy isolation.
+- Bounded monitoring execution time and concurrency.
+- Sanitized monitoring execution and lifecycle diagnostics.
+- Coordinated monitoring shutdown before database closure.
 
 Remote management access must remain disabled.
 
@@ -892,3 +965,17 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Coordinated monitoring scheduler shutdown.
 - Scheduler restart isolation.
 - End-to-end monitoring integration tests.
+- Production appliance-native monitoring service.
+- Environment-based monitoring network configuration.
+- Deny-all default monitoring network policy.
+- Strict monitoring configuration startup validation.
+- Automatic appliance-native monitoring scheduler startup.
+- Monitoring initialization after administrator verification.
+- Monitoring startup after successful network listener initialization.
+- Appliance supervision of terminal monitoring service failures.
+- Coordinated monitoring and network service shutdown.
+- Monitoring worker completion before database closure.
+- Monitoring execution history persistence across daemon restarts.
+- Production monitoring service regression tests.
+- Appliance monitoring configuration regression tests.
+- Appliance monitoring lifecycle integration tests.

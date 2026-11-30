@@ -620,6 +620,7 @@ through environment variables.
 | `RACKOS_LOG_LEVEL` | `info` |
 | `RACKOS_MANAGEMENT_TLS` | `true` |
 | `RACKOS_GRPC_TLS_NAMES` | Additional identities not configured |
+| `RACKOS_MONITORING_ALLOWED_NETWORKS` | Empty (deny all destinations) |
 
 ### Network Configuration
 
@@ -678,6 +679,56 @@ Agent debug logging can be enabled separately:
   --debug \
   --state-dir ./data/agent-local
 ```
+
+
+### Appliance-Native Monitoring
+
+The appliance automatically starts its native
+monitoring scheduler after successful initialization.
+
+The scheduler supports TCP, HTTP, and verified HTTPS
+health checks independently of registered agents.
+
+Outbound monitoring connections are denied by default.
+
+To permit selected private IPv4 destination networks,
+configure the appliance environment:
+
+```bash
+RACKOS_MONITORING_ALLOWED_NETWORKS=192.168.1.0/24,10.10.20.0/24 \
+  ./bin/rackosd-web
+```
+
+Replace the example CIDRs with networks that the
+appliance is explicitly authorized to monitor.
+
+The configuration accepts comma-separated, canonical
+RFC 1918 IPv4 CIDRs without whitespace.
+
+Invalid, duplicate, overlapping, or nonprivate
+network prefixes prevent appliance startup.
+
+Loopback, link-local, broadcast, multicast, public,
+and appliance-owned destination addresses remain
+prohibited.
+
+Changing the permitted networks requires an appliance
+restart.
+
+Configuring destination networks does not automatically
+discover infrastructure or create health checks.
+
+Health-check administration through the management
+API and web console remains under development.
+
+Most installations should leave this environment
+variable unset until supported health-check
+configuration workflows are available.
+
+See [Appliance-Native Monitoring](appliance-monitoring.md)
+for the complete monitoring implementation and
+destination security contract.
+
 
 ### Performance Retention
 
@@ -1165,14 +1216,14 @@ as supported installation or deployment workflows:
 - Automatic agent credential renewal.
 - Production deployment support.
 - Dedicated RackOS hardware and firmware distribution.
-- Operational appliance-native monitoring through the appliance daemon.
 - Health-check administration through the management API.
 - Health-check configuration and visualization through the web console.
 
 
 The appliance-native monitoring foundation, TCP,
-HTTP, and verified HTTPS executors, and bounded
-monitoring scheduler are implemented.
+HTTP, and verified HTTPS executors, bounded monitoring
+scheduler, and appliance lifecycle integration are
+implemented.
 
 These components include configuration validation,
 destination authorization, network execution,
@@ -1180,19 +1231,22 @@ configuration reconciliation, concurrent scheduling,
 transactional result publication, and effective
 health-state calculation.
 
-Appliance lifecycle integration and health-check
-management interfaces remain under development.
+The appliance automatically starts its monitoring
+scheduler after successful initialization and
+coordinates monitoring shutdown before releasing
+database resources.
 
-The monitoring scheduler is not yet automatically
-started by the appliance daemon.
+Outbound monitoring connections are denied by default
+unless private IPv4 destination networks are
+explicitly permitted through appliance configuration.
 
-Appliance-native health checks are therefore not yet
-available as a supported installation or configuration
-workflow.
-
-Features, protocols, configuration options, and
-database schemas may change during pre-alpha
+Health-check management interfaces remain under
 development.
+
+Although the monitoring subsystem is operational
+within the appliance daemon, creating and administering
+native health checks is not yet available through
+a supported installation or management workflow.
 
 ## Additional Documentation
 
