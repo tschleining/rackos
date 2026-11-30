@@ -1,11 +1,13 @@
 # Appliance-Native Monitoring
 
-Status: Foundation implemented; execution and integration
-remain under development.
+Status: Monitoring foundation, network executors, and
+scheduler implemented; appliance lifecycle and management
+integration remain under development.
 
 ## Implementation Status
 
-The appliance-native monitoring foundation is implemented.
+The appliance-native monitoring foundation, network
+executors, and bounded scheduler are implemented.
 
 Implemented components include:
 
@@ -19,12 +21,22 @@ Implemented components include:
 - Execution result retrieval.
 - Effective health-state calculation.
 - Repository, policy, validation, and health-state tests.
-
-The following components remain under development:
-
 - TCP health-check execution.
 - HTTP and HTTPS health-check execution.
 - Runtime scheduling and concurrency management.
+- Protected outbound network connections.
+- Verified TLS certificate and server identity validation.
+- Bounded HTTP response handling.
+- Monotonic execution scheduling.
+- Global and per-check execution concurrency enforcement.
+- Automatic transactional result publication.
+- Configuration reconciliation and obsolete execution cancellation.
+- Coordinated scheduler shutdown and restart.
+- Sanitized scheduler failure diagnostics.
+- Scheduler and network executor integration tests.
+
+The following components remain under development:
+
 - Appliance lifecycle integration.
 - Authenticated management API endpoints.
 - Administrator-authorized monitoring configuration.
@@ -617,6 +629,315 @@ outstanding operations.
 
 The scheduler must integrate with the existing appliance
 shutdown lifecycle.
+
+### Scheduler State and Configuration Reconciliation
+
+The scheduler maintains separate configuration and
+active execution records.
+
+Configuration state contains the current check identity,
+revision, settings, and next execution eligibility time.
+
+Active execution records retain the configuration
+snapshot used to initiate the execution.
+
+All scheduler state transitions are owned by a single
+scheduler event loop.
+
+The scheduler reconciles persisted configuration at
+one-second intervals.
+
+New and revised enabled checks become immediately
+eligible for execution.
+
+Unchanged configurations preserve their existing
+execution eligibility times.
+
+Disabled configurations have no execution eligibility.
+
+Configuration snapshots are validated in their entirety
+before replacing existing scheduler configuration.
+
+Duplicate identities, invalid configurations, revision
+regressions, and configuration changes without revision
+advancement invalidate the snapshot.
+
+Invalid snapshots and repository read failures suspend
+new execution dispatch and request cancellation of
+outstanding executions.
+
+Deleted, disabled, and revised checks require
+cancellation of obsolete executions.
+
+Requesting cancellation does not release execution
+capacity.
+
+Active execution records remain outstanding until
+their corresponding workers have completed.
+
+Repeated reconciliation does not issue duplicate
+cancellation requests.
+
+Successful configuration reconciliation restores
+dispatch eligibility without reversing outstanding
+cancellation decisions.
+
+The scheduler state model does not independently
+perform network operations or database mutations.
+
+### Scheduling and Execution Slot Reservation
+
+The scheduler retains a single execution eligibility
+time for each enabled configuration.
+
+Scheduling deadlines preserve the monotonic component
+of the Go system clock.
+
+Eligible checks are selected in ascending due-time
+order.
+
+Equal due times are ordered by check identity.
+
+Execution capacity is reserved before worker dispatch.
+
+A maximum of eight execution reservations may be
+outstanding simultaneously.
+
+Each check identity may have only one outstanding
+execution, regardless of configuration revision.
+
+The next execution interval begins at the actual
+dispatch reservation time.
+
+Checks waiting for available capacity retain their
+existing eligibility time.
+
+Missed execution intervals do not accumulate queued
+execution requests.
+
+If an execution outlives its next scheduling interval,
+the next interval begins at execution completion.
+
+Each execution reservation receives a unique
+scheduler-local execution token.
+
+Completion notifications must identify both the check
+identity and its execution token.
+
+Duplicate, stale, and mismatched completion
+notifications do not release execution capacity.
+
+Execution token exhaustion prevents additional
+reservations.
+
+Cancellation does not release an execution slot.
+
+Completion of an obsolete execution does not modify
+the scheduling state of a newer configuration revision.
+
+Completion does not restore deleted or disabled
+configurations.
+
+When no execution capacity is available, the scheduler
+does not request an additional dispatch timer.
+
+Suspended scheduling prevents new reservations but
+continues accepting valid execution completions.
+
+### Scheduler Event Loop and Concurrent Workers
+
+A single event loop owns configuration reconciliation,
+execution reservation, cancellation decisions, and
+completion processing.
+
+Only one event loop may operate per scheduler instance.
+
+Configuration reconciliation occurs before dispatch
+whenever a configuration refresh is due.
+
+The scheduler reserves execution capacity before
+starting a worker goroutine.
+
+Workers receive immutable configuration snapshots.
+
+Workers do not directly modify scheduler state.
+
+Each worker receives an independently cancelable
+context derived from the scheduler parent context.
+
+The executor remains responsible for applying the
+configured execution timeout.
+
+Scheduler cancellation is distinct from an executor
+timeout and must not establish unhealthy target status.
+
+Worker completion notifications include the check
+identity, execution token, and execution outcome.
+
+The completion channel is bounded to the maximum
+number of concurrent executions.
+
+Configuration read failures suspend dispatch and
+request cancellation of outstanding workers.
+
+Successful reconciliation restores dispatch without
+releasing outstanding execution reservations.
+
+The event loop waits for configuration reconciliation,
+execution eligibility, worker completion, or parent
+context cancellation.
+
+No busy polling or unbounded execution queue is used.
+
+Scheduler shutdown cancels outstanding worker contexts
+and waits for all workers to finish.
+
+Database transactions are not retained across individual
+network execution operations.
+
+The scheduler remains internal pending appliance
+lifecycle integration.
+
+### Scheduler Result Publication and Failure Handling
+
+Execution workers validate returned monitoring results
+before attempting transactional publication.
+
+Result validation includes check identity, configuration
+revision, protocol compatibility, and execution timestamps.
+
+Canceled execution contexts prevent new result
+publication attempts.
+
+Workers retain their execution reservations until
+network execution and result publication have finished.
+
+Configuration reads and result publication use separate
+five-second repository operation deadlines.
+
+Repository deadlines are independent of configured
+target execution timeouts.
+
+Result publication uses the existing transactional
+monitoring repository.
+
+Configuration revision conflicts, deleted checks,
+and disabled checks cause obsolete results to be
+discarded.
+
+An obsolete result cannot establish current health.
+
+Publication failures do not trigger immediate retries
+or accumulate pending result queues.
+
+Unsuccessful publication does not independently
+establish target failure.
+
+Previously persisted health remains subject to the
+existing freshness and revision rules.
+
+Scheduler diagnostics use structured logging with
+bounded failure categories.
+
+Raw executor errors, SQL diagnostics, remote addresses,
+request paths, and certificate details are excluded
+from scheduler diagnostics.
+
+Repeated configuration snapshot failures are logged
+on failure-state transitions rather than every poll.
+
+Successful configuration reconciliation restores
+dispatch and records scheduler recovery.
+
+Successfully committed results are not retroactively
+discarded when cancellation occurs after publication.
+
+### Scheduler Lifecycle and Graceful Shutdown
+
+Each scheduler run owns an independent cancellation
+context derived from the appliance parent context.
+
+Configuration reads, network execution workers, and
+result publication operations descend from this context.
+
+Parent cancellation and terminal scheduler errors
+initiate the same coordinated shutdown sequence.
+
+Shutdown prevents additional dispatch and requests
+cancellation of outstanding operations.
+
+Configuration snapshots returned after observable
+scheduler cancellation are not applied.
+
+Execution reservations remain outstanding until their
+workers have finished network execution and publication.
+
+Shutdown waits for all execution workers to finish.
+
+The completion channel accommodates one notification
+for every outstanding execution reservation.
+
+The completion channel is closed only after all
+worker goroutines have completed.
+
+Outstanding completion notifications are processed
+before scheduler shutdown returns.
+
+Scheduler lifecycle ownership remains active throughout
+shutdown and completion processing.
+
+Concurrent scheduler runs are rejected, including
+attempts made during shutdown.
+
+A scheduler may be restarted after its previous
+run has completely finished.
+
+Each restarted scheduler receives independent execution
+state, cancellation contexts, and scheduling deadlines.
+
+Cancellation does not forcibly interrupt synchronous
+operating system or database operations that cannot
+immediately respond to a context.
+
+The appliance must not release resources used by
+monitoring workers until the scheduler has returned.
+
+Successfully committed monitoring results remain
+persisted after scheduler shutdown.
+
+### Scheduler Integration Validation
+
+Scheduler integration tests exercise the real scheduler,
+network executors, and SQLite monitoring repository.
+
+Controlled TCP, HTTP, and HTTPS endpoints listen
+exclusively on loopback using temporary listening ports.
+
+Private test-only dial functions map authorized synthetic
+destinations to controlled local endpoints without
+weakening production destination restrictions.
+
+Integration coverage verifies automatic configuration
+discovery, execution dispatch, result publication,
+effective health calculation, and historical persistence.
+
+Configuration revision changes trigger execution of
+the revised configuration without discarding earlier
+execution history.
+
+Disabled configurations do not produce execution results.
+
+Policy-denied executions establish unknown health without
+initiating outbound connections.
+
+Published monitoring results survive database closure
+and reopening.
+
+Scheduler shutdown completes before database resources
+are released.
+
+The scheduler is not yet automatically started by
+the appliance daemon.
 
 ## Persistence
 
