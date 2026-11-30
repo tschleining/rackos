@@ -39,6 +39,10 @@ import {
 } from "../features/enrollment/EnrollmentStateBadge";
 
 import {
+  EnrollmentMetadata,
+} from "../features/enrollment/EnrollmentMetadata";
+
+import {
   EnrollmentDecisionControls,
 } from "../features/enrollment/EnrollmentDecisionControls";
 
@@ -225,7 +229,10 @@ function EnrollmentDetailContent({
 
                 <dl className="mt-6 grid gap-5 border-t border-rack-border pt-5 sm:grid-cols-2">
                   <DetailField label="Request ID">
-                    <code className="select-all break-all font-mono">
+                    <code
+                      dir="ltr"
+                      className="select-all break-all font-mono"
+                    >
                       {record.id}
                     </code>
                   </DetailField>
@@ -256,6 +263,7 @@ function EnrollmentDetailContent({
                     const result =
                       await enrollment.refetch({
                         cancelRefetch: true,
+                        throwOnError: true,
                       });
 
                     return (
@@ -280,19 +288,19 @@ function EnrollmentDetailContent({
 
                 <dl className="mt-5 grid gap-5 sm:grid-cols-2">
                   <DetailField label="Hostname">
-                    {record.hostname}
+                    <EnrollmentMetadata value={record.hostname} />
                   </DetailField>
 
                   <DetailField label="Operating system">
-                    {record.os}
+                    <EnrollmentMetadata value={record.os} />
                   </DetailField>
 
                   <DetailField label="Architecture">
-                    {record.architecture}
+                    <EnrollmentMetadata value={record.architecture} />
                   </DetailField>
 
                   <DetailField label="Agent version">
-                    {record.agent_version}
+                    <EnrollmentMetadata value={record.agent_version} />
                   </DetailField>
                 </dl>
               </section>

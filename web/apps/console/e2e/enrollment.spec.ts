@@ -15,6 +15,7 @@ import {
   expect,
   test,
   type Page,
+  type Route,
 } from "@playwright/test";
 
 import type {
@@ -603,9 +604,234 @@ async function confirmDecision(
   ).toBeUndefined();
 }
 
+/**
+ * Commit a real approval through the console,
+ * then interrupt its authoritative recovery read.
+ *
+ * The appliance processes the original POST.
+ * Only the subsequent GET requests are held.
+ */
+async function approveWithInterruptedRefresh(
+  page: Page,
+  requestID: string,
+): Promise<void> {
+  const detailURL =
+    `${ORIGIN}${LIST_PATH}/${requestID}`;
+
+  const approvalURL =
+    `${detailURL}/approve`;
+
+  let holdReads = false;
+  let heldReads = 0;
+  let approvalRequests = 0;
+
+  let releaseReads!: () => void;
+
+  const readGate = new Promise<void>(
+    (resolve) => {
+      releaseReads = resolve;
+    },
+  );
+
+  async function observeApproval(
+    route: Route,
+  ): Promise<void> {
+    if (
+      route.request().method() === "POST"
+    ) {
+      approvalRequests++;
+      holdReads = true;
+    }
+
+    // Forward the real request unchanged.
+    await route.continue();
+  }
+
+  async function interceptDetail(
+    route: Route,
+  ): Promise<void> {
+    if (
+      !holdReads ||
+      route.request().method() !== "GET"
+    ) {
+      await route.continue();
+      return;
+    }
+
+    heldReads++;
+
+    // Hold the response until the test has
+    // observed offline recovery behavior.
+    await readGate;
+
+    // The console may already have canceled
+    // this request through its AbortSignal.
+    await route.abort().catch(() => {});
+  }
+
+  await page.route(
+    detailURL,
+    interceptDetail,
+  );
+
+  await page.route(
+    approvalURL,
+    observeApproval,
+  );
+
+  const retry = page.getByRole("button", {
+    name: "Refresh enrollment state",
+    exact: true,
+  });
+
+  try {
+    await confirmDecision(
+      page,
+      requestID,
+      "approve",
+    );
+
+    expect(approvalRequests).toBe(1);
+
+    await expect(
+      page.getByText(
+        "Enrollment approval committed.",
+      ),
+    ).toBeVisible();
+
+    await expect.poll(
+      () => heldReads,
+    ).toBeGreaterThan(0);
+
+    await expect(
+      page.getByText(
+        /Submitting or refreshing enrollment/,
+      ),
+    ).toBeVisible();
+
+    // Trigger the browser's actual offline
+    // state while the recovery read is held.
+    await page.context().setOffline(true);
+
+    await expect.poll(
+      () => page.evaluate(
+        () => navigator.onLine,
+      ),
+    ).toBe(false);
+
+    await expect(retry).toBeVisible();
+
+    await expect(
+      page.getByText(
+        /Submitting or refreshing enrollment/,
+      ),
+    ).toHaveCount(0);
+
+    await expect(
+      page.getByText(
+        /Current enrollment state could not be verified/,
+      ),
+    ).toBeVisible();
+
+    // The controls may be hidden or disabled,
+    // but neither decision may be actionable.
+    for (const action of [
+      "Approve",
+      "Reject",
+    ]) {
+      await expect(
+        page.getByRole("button", {
+          name: action,
+          exact: true,
+        }).and(
+          page.locator(":enabled"),
+        ),
+      ).toHaveCount(0);
+    }
+
+    expect(approvalRequests).toBe(1);
+
+    // Retrying recovery while offline cannot
+    // replay the original decision.
+    await retry.click();
+
+    await expect(retry).toBeVisible();
+
+    expect(approvalRequests).toBe(1);
+
+    await expect(
+      page.getByRole("dialog"),
+    ).toHaveCount(0);
+  } finally {
+    // Restore connectivity and release all
+    // intercepted requests even after failure.
+    holdReads = false;
+    releaseReads();
+
+    try {
+      await page.unroute(
+        detailURL,
+        interceptDetail,
+      );
+    } finally {
+      try {
+        await page.unroute(
+          approvalURL,
+          observeApproval,
+        );
+      } finally {
+        await page.context().setOffline(false);
+      }
+    }
+  }
+
+  await expect.poll(
+    () => page.evaluate(
+      () => navigator.onLine,
+    ),
+  ).toBe(true);
+
+  // Explicitly recover authoritative state.
+  // This is a GET, never another approval POST.
+  await retry.click();
+
+  await expect(retry).toHaveCount(0);
+
+  const statusSection =
+    page.getByRole("region", {
+      name: "Enrollment status",
+    });
+
+  await expect(
+    statusSection.getByText("Approved", {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  await expect(
+    page.getByRole("button", {
+      name: "Approve",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+
+  expect(
+    await readEnrollmentState(
+      page,
+      requestID,
+    ),
+  ).toBe("approved");
+
+  expect(approvalRequests).toBe(1);
+}
+
 test(
   "real agent enrollment through the administrator console",
   async ({ page }) => {
+    // Include the additional offline recovery
+    // round trip in the integration test budget.
+    test.setTimeout(120_000);
+
     const root = fixtureRoot();
 
     const agents: TestAgent[] = [];
@@ -918,12 +1144,11 @@ test(
         ),
       ).toBe("pending");
 
-      // Phase 5: approve the first agent
-      // through the actual HTTPS console.
-      await confirmDecision(
+      // Phase 5: approve the interrupted agent
+      // and exercise real-browser offline recovery.
+      await approveWithInterruptedRefresh(
         page,
         approvedRequestID,
-        "approve",
       );
 
       expect(browserDecisions).toBe(1);

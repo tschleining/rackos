@@ -103,8 +103,16 @@ function validMetadata(
   return (
     typeof value === "string" &&
     value.length > 0 &&
-    new TextEncoder().encode(value).length <= maxBytes &&
-    !/\p{Cc}/u.test(value)
+
+    // Match Go's strings.TrimSpace behavior
+    // using the Unicode White_Space property.
+    !/^\p{White_Space}|\p{White_Space}$/u.test(value) &&
+
+    // Reject control characters and unpaired
+    // UTF-16 surrogates before UTF-8 encoding.
+    !/[\p{Cc}\p{Cs}]/u.test(value) &&
+
+    new TextEncoder().encode(value).length <= maxBytes
   );
 }
 

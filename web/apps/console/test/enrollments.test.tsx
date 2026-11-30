@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -134,6 +135,7 @@ const clients: QueryClient[] = [];
 
 function renderEnrollmentRoute(
   path = "/enrollments",
+  cachedRecord?: Enrollment,
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -152,6 +154,17 @@ function renderEnrollmentRoute(
   });
 
   clients.push(client);
+
+    if (cachedRecord !== undefined) {
+    client.setQueryData(
+      [
+        "enrollments",
+        "detail",
+        cachedRecord.id,
+      ],
+      cachedRecord,
+    );
+  }
 
   return render(
     <QueryClientProvider client={client}>
@@ -680,5 +693,167 @@ describe("Enrollment details", () => {
     ).toBeTruthy();
 
     expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+describe("Enrollment detail freshness", () => {
+  it("requires a fresh appliance response even with a fresh cached record", async () => {
+    let resolveRead!:
+      (record: Enrollment) => void;
+
+    const request = vi.spyOn(
+      api,
+      "getEnrollment",
+    ).mockImplementation(
+      () =>
+        new Promise<Enrollment>((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+
+    const approve = vi.spyOn(
+      api,
+      "approveEnrollment",
+    );
+
+    const reject = vi.spyOn(
+      api,
+      "rejectEnrollment",
+    );
+
+    renderEnrollmentRoute(
+      `/enrollments/${enrollmentID}`,
+      pending,
+    );
+
+    // Cached metadata may be displayed while
+    // the first authoritative read is pending.
+    expect(
+      screen.getByText(enrollmentID),
+    ).toBeTruthy();
+
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Approve",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Reject",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledOnce();
+    });
+
+    // The appliance now reports that another
+    // administrator has already approved it.
+    await act(async () => {
+      resolveRead(approved);
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(administratorID),
+      ).toBeTruthy();
+
+      expect(
+        screen.queryByRole("button", {
+          name: "Approve",
+        }),
+      ).toBeNull();
+
+      expect(
+        screen.queryByRole("button", {
+          name: "Reject",
+        }),
+      ).toBeNull();
+    });
+
+    expect(approve).not.toHaveBeenCalled();
+    expect(reject).not.toHaveBeenCalled();
+  });
+});
+describe("Enrollment metadata isolation", () => {
+  const untrusted: Enrollment = {
+    ...pending,
+    hostname: "host\u202Ename",
+    os: "خادم",
+    architecture: "amd\u200B64",
+    agent_version: "0.1\u2066.0\u2069",
+  };
+
+  function assertIsolatedMetadata() {
+    for (const value of [
+      String.raw`host\u{202E}name`,
+      "خادم",
+      String.raw`amd\u{200B}64`,
+      String.raw`0.1\u{2066}.0\u{2069}`,
+    ]) {
+      const element = screen.getByText(value);
+
+      expect(
+        element.tagName.toLowerCase(),
+      ).toBe("bdi");
+
+      expect(
+        element.getAttribute("dir"),
+      ).toBe("auto");
+    }
+
+    expect(
+      screen.getByText(enrollmentID)
+        .getAttribute("dir"),
+    ).toBe("ltr");
+  }
+
+  it("isolates untrusted metadata in the enrollment queue", async () => {
+    vi.spyOn(api, "getEnrollments")
+      .mockResolvedValue({
+        enrollments: [untrusted],
+        next_cursor: null,
+      });
+
+    renderEnrollmentRoute();
+
+    await screen.findByText(
+      String.raw`host\u{202E}name`,
+    );
+
+    assertIsolatedMetadata();
+
+    expect(
+      screen.getByRole("link", {
+        name: String.raw`host\u{202E}name`,
+      }).getAttribute("href"),
+    ).toBe(
+      `/enrollments/${enrollmentID}`,
+    );
+  });
+
+  it("isolates untrusted metadata in enrollment details", async () => {
+    vi.spyOn(api, "getEnrollment")
+      .mockResolvedValue(untrusted);
+
+    renderEnrollmentRoute(
+      `/enrollments/${enrollmentID}`,
+    );
+
+    await screen.findByText(
+      String.raw`host\u{202E}name`,
+    );
+
+    assertIsolatedMetadata();
+
+    expect(
+      screen.getByText(
+        "Unverified agent metadata",
+      ),
+    ).toBeTruthy();
   });
 });
