@@ -48,7 +48,7 @@ A Git commit is not required before running local validation.
 | --- | --- |
 | `backend` | Go dependency verification, formatting, static analysis, race-detected tests, and compilation |
 | `frontend` | Integrated appliance build, TypeScript validation, shared API client tests, console component tests, and embedded appliance regression tests |
-| `browser` | Integrated appliance build, authenticated HTTPS browser tests, and isolated authentication browser tests |
+| `browser` | Integrated appliance build, HTTPS management tests, real-agent enrollment tests, and isolated authentication browser tests |
 | `all` | Complete backend, frontend, and browser validation |
 | `clean-cache` | Remove persistent validation caches for the selected architecture |
 
@@ -71,6 +71,51 @@ Display available options:
 ```bash
 ./scripts/test-ci-local.sh --help
 ```
+
+## Browser Validation
+
+Browser validation executes three complementary suites:
+
+| Suite | Environment |
+| --- | --- |
+| Management HTTPS | Real isolated appliance |
+| Enrollment HTTPS | Separate appliance and real agent executables |
+| Isolated authentication | Production frontend and controlled API responses |
+
+The management and enrollment suites use separate temporary
+databases, administrator credentials, certificates, and browser trust.
+
+The enrollment environment builds rackos-agent and rackosctl
+and creates temporary enrollment invitations.
+
+Enrollment coverage includes approval, rejection, interruption,
+resumption, terminal discard, and browser connectivity recovery.
+
+Recovery must not replay the original administrator decision.
+
+### Running Browser Validation
+
+Stage all intended changes before running local CI.
+
+    ./scripts/test-ci-local.sh browser
+
+Run both integrated HTTPS suites directly on Linux:
+
+    ./scripts/test-console-https.sh
+
+Run only the management HTTPS suite:
+
+    RACKOS_E2E_SUITE=management ./scripts/test-console-https.sh
+
+Run only the enrollment HTTPS suite:
+
+    RACKOS_E2E_SUITE=enrollment ./scripts/test-console-https.sh
+
+Direct integrated browser testing requires Chromium and
+NSS certificate tooling.
+
+Management and agent TLS verification remain enabled.
+Integrated browser screenshots, traces, and videos are disabled.
 
 ## Container Images
 

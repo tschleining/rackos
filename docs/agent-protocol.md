@@ -1,3 +1,197 @@
+# RackOS Agent Protocol
+
+The version 1 agent protocol is defined in
+`api/proto/rackos/v1/agent.proto`.
+
+Agents initiate outbound gRPC connections to the appliance
+using verified TLS 1.3 transport.
+
+The default appliance agent service address is
+`127.0.0.1:50051`, configurable through `RACKOS_GRPC_ADDR`.
+
+The agent service uses a certificate authority separate
+from the management HTTPS certificate authority.
+
+## Agent Enrollment
+
+New agents require explicit administrator approval before
+registering as monitored devices.
+
+Possession of an enrollment invitation does not authorize
+monitoring operations.
+
+### Enrollment RPCs
+
+| RPC | Authentication | Purpose |
+| --- | --- | --- |
+| SubmitEnrollment | Enrollment invitation | Submit or recover a pending request |
+| GetEnrollmentStatus | Pending credential | Retrieve effective enrollment state |
+| CompleteEnrollment | Pending credential | Complete approved enrollment |
+| Enroll | Disabled | Legacy immediate enrollment |
+
+Authentication credentials are transmitted using gRPC
+authorization metadata in the form `Bearer CREDENTIAL`.
+
+The legacy Enroll RPC returns FailedPrecondition and cannot
+create a registered device.
+
+### Credential Domains
+
+| Prefix | Purpose |
+| --- | --- |
+| rackos_enroll_ | Single-use enrollment invitation |
+| rackos_pending_ | Pending enrollment authentication |
+| rackos_agent_ | Registered agent monitoring authentication |
+
+Credentials contain 256 bits of cryptographically random
+data encoded as canonical, unpadded Base64URL.
+
+The appliance persists credential hashes rather than
+recoverable plaintext credentials.
+
+Pending credentials cannot authenticate heartbeat,
+inventory, performance, or management API requests.
+
+### Enrollment Submission
+
+SubmitEnrollmentRequest contains:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| request_id | string | Agent-generated 128-bit lowercase hexadecimal identity |
+| pending_token | string | Agent-generated pending enrollment credential |
+| device | DeviceInfo | Self-reported agent metadata |
+
+DeviceInfo contains hostname, os, architecture, and
+agent_version.
+
+Metadata must be nonempty, valid UTF-8, free of control
+characters, and without leading or trailing Unicode
+whitespace.
+
+The hostname is limited to 255 UTF-8 bytes. Operating
+system, architecture, and agent version are each limited
+to 64 UTF-8 bytes.
+
+The agent persists its original request information and
+credentials before attempting submission.
+
+Invitation consumption and pending request creation occur
+within one database transaction.
+
+An identical authenticated submission retry recovers the
+original request without consuming another invitation.
+
+### Enrollment Status
+
+GetEnrollmentStatusRequest contains the original request_id.
+
+Both submission and status retrieval return
+EnrollmentStatusResponse:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| request_id | string | Original enrollment request identity |
+| installation_id | string | Appliance installation identity |
+| state | EnrollmentState | Effective enrollment state |
+| expires_at | google.protobuf.Timestamp | Original enrollment deadline |
+
+EnrollmentState values:
+
+| Value | Name |
+| --- | --- |
+| 0 | ENROLLMENT_STATE_UNSPECIFIED |
+| 1 | ENROLLMENT_STATE_PENDING |
+| 2 | ENROLLMENT_STATE_APPROVED |
+| 3 | ENROLLMENT_STATE_REJECTED |
+| 4 | ENROLLMENT_STATE_EXPIRED |
+| 5 | ENROLLMENT_STATE_COMPLETED |
+
+Unspecified and unknown states must not be interpreted as
+enrollment authorization.
+
+The original enrollment deadline is 24 hours after
+successful submission. Administrator approval does not
+extend the deadline.
+
+Expiration uses the appliance's persistent enrollment clock
+rather than the agent's local wall clock.
+
+The agent persists the first accepted appliance installation
+identity and enrollment deadline before proceeding.
+
+Subsequent responses must match this binding, including
+after interruption and resumption.
+
+### Enrollment Completion
+
+CompleteEnrollmentRequest contains:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| request_id | string | Original enrollment request identity |
+| agent_token | string | Previously persisted monitoring credential |
+
+First-time completion requires an approved, unexpired
+request and its original pending credential.
+
+The appliance atomically creates the registered device,
+activates the monitoring credential, and records completion.
+
+CompleteEnrollmentResponse contains:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| request_id | string | Original enrollment request identity |
+| device_id | string | Appliance-generated UUID version 4 |
+| installation_id | string | Appliance installation identity |
+| heartbeat_interval_seconds | uint32 | Configured heartbeat interval |
+
+The monitoring credential is never echoed in the response.
+
+Identical authenticated completion retries recover the
+original registration while its device and monitoring
+credential remain valid.
+
+Completion retries cannot replace credentials, reverse
+revocation, or recreate removed devices.
+
+### Enrollment Status Codes
+
+| Status | Meaning |
+| --- | --- |
+| OK | Successful operation or accepted identical retry |
+| Unauthenticated | Missing or invalid enrollment authentication |
+| InvalidArgument | Invalid request information or credential format |
+| FailedPrecondition | Enrollment is not eligible for completion, or legacy enrollment is disabled |
+| Internal | Sanitized appliance or persistence failure |
+| Canceled | Operation canceled |
+| DeadlineExceeded | Operation deadline exceeded |
+
+Rejected and expired requests are represented through
+authenticated enrollment status responses.
+
+RPC diagnostics must not expose credential contents,
+credential hashes, raw enrollment payloads, or internal
+database errors.
+
+### Enrollment Compatibility
+
+Existing registered agents continue using their original
+monitoring credentials.
+
+Heartbeat, inventory reporting, and performance reporting
+do not require reenrollment when upgrading an existing
+compatible installation.
+
+Fresh enrollment requires compatible agent and appliance
+versions. New agents must not fall back to legacy immediate
+enrollment.
+
+See [Agent Enrollment Approval](agent-enrollment-approval.md)
+for the complete enrollment lifecycle, transactional
+authorization, clock rollback protection, local recovery,
+and security guarantees.
 
 ## Hardware Inventory Reporting
 

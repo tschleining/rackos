@@ -1,6 +1,13 @@
 # Management API
 
-The RackOS Management API provides a read-only interface for retrieving appliance information, managed device status, hardware inventory, and historical performance measurements.
+The RackOS Management API provides an authenticated
+interface for retrieving appliance information, managed
+device status, hardware inventory, historical performance
+measurements, and enrollment information.
+
+Device, inventory, and performance operations are read-only.
+Enrollment approval and rejection are supported administrative
+mutations.
 
 A separate administrator authentication API provides login, logout, session inspection, and session activity renewal.
 
@@ -22,7 +29,8 @@ Public health, readiness, and version endpoints do not require authentication.
 
 All other management endpoints require a valid administrator session, except the explicitly public POST login endpoint.
 
-Authentication mutations require same-origin CSRF protection.
+Authentication and enrollment decision mutations require
+same-origin CSRF protection.
 
 Remote management access is not supported. Do not expose the API through a reverse proxy or port forwarding.
 
@@ -40,6 +48,10 @@ See [Management Authentication](management-authentication.md) for the authentica
 | GET | `/api/v1/devices/summary` | Device status counts |
 | GET | `/api/v1/devices/{id}/performance/latest` | Latest performance snapshot |
 | GET | `/api/v1/devices/{id}/performance/history` | Paginated historical performance |
+| GET | `/api/v1/enrollments` | List enrollment requests |
+| GET | `/api/v1/enrollments/{id}` | Retrieve an enrollment request |
+| POST | `/api/v1/enrollments/{id}/approve` | Approve an eligible enrollment |
+| POST | `/api/v1/enrollments/{id}/reject` | Reject an eligible enrollment |
 
 GET routes also support HEAD through the standard
 Go HTTP router.
@@ -60,6 +72,232 @@ These endpoints require HTTPS.
 All authentication mutations require same-origin CSRF protection.
 
 See [Management Authentication](management-authentication.md) for complete request and response contracts, cookie behavior, rate limiting, and security requirements.
+
+## Enrollment Management
+
+Enrollment management endpoints require a valid administrator
+session and verified local management HTTPS.
+
+Enrollment information describes agent requests independently
+of registered device records.
+
+All enrollment responses exclude invitation identities,
+plaintext credentials, and credential hashes.
+
+### List Enrollments
+
+    GET /api/v1/enrollments
+
+Returns a bounded page of enrollment requests ordered by
+submission timestamp descending, followed by request
+identity descending.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| state | No | Effective enrollment state |
+| limit | No | Page size between 1 and 100 |
+| cursor | No | Continuation cursor from the previous response |
+
+The default limit is 50.
+
+Supported state values:
+
+- pending
+- approved
+- rejected
+- expired
+- completed
+
+Omit the state parameter to include every enrollment state.
+
+Unknown parameters, duplicate parameters, empty values,
+and malformed values return HTTP 400.
+
+Example response:
+
+```json
+{
+  "enrollments": [
+    {
+      "id": "00000000000000000000000000000001",
+      "hostname": "workstation.local",
+      "os": "darwin",
+      "architecture": "arm64",
+      "agent_version": "0.1.0-dev",
+      "state": "pending",
+      "created_at": "2026-11-29T12:00:00Z",
+      "expires_at": "2026-11-30T12:00:00Z"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+An empty result returns:
+
+```json
+{
+  "enrollments": [],
+  "next_cursor": null
+}
+```
+
+Pagination uses a keyset cursor corresponding to the final
+returned enrollment record.
+
+Clients must treat cursors as opaque values and preserve
+the original state filter when requesting subsequent pages.
+
+A null next_cursor indicates that no further page exists.
+
+Pagination does not establish snapshot isolation across
+requests. Enrollment state transitions may affect subsequent
+pages.
+
+### Retrieve an Enrollment
+
+    GET /api/v1/enrollments/{id}
+
+Enrollment request identities contain exactly 32 lowercase
+hexadecimal characters.
+
+The endpoint returns a single enrollment object using
+the same representation as the list endpoint.
+
+Query parameters are not accepted.
+
+Invalid request identities return HTTP 400.
+
+Unknown enrollment identities return HTTP 404.
+
+Both listing and individual retrieval support HEAD requests.
+
+### Enrollment Representation
+
+| Field | Description |
+| --- | --- |
+| id | Original enrollment request identity |
+| hostname | Self-reported agent hostname |
+| os | Self-reported operating system |
+| architecture | Self-reported processor architecture |
+| agent_version | Self-reported agent version |
+| state | Effective enrollment state |
+| created_at | Appliance submission timestamp |
+| expires_at | Original enrollment deadline |
+| decision_by | Administrator identity, when a decision exists |
+| decision_at | Decision timestamp, when a decision exists |
+| completed_device_id | Registered device identity, when completed |
+| completed_at | Completion timestamp, when completed |
+
+Enrollment timestamps use UTC RFC3339 representations.
+
+Decision and completion fields are omitted when not
+applicable.
+
+An expired request may retain its earlier approval
+information.
+
+A completed enrollment preserves its historical device
+identity even when the registered device has subsequently
+been removed.
+
+Agent metadata is unverified and must not be treated as
+authenticated hardware or host identity.
+
+### Effective Enrollment State
+
+Pending requests have a 24-hour enrollment lifetime from
+successful submission.
+
+Approval does not extend the original deadline.
+
+The appliance computes effective enrollment state using its
+persistent enrollment clock.
+
+Pending and approved requests become effectively expired
+when their deadline is reached.
+
+Rejected and completed records retain their terminal states.
+
+Enrollment queries may advance the persistent clock watermark,
+but do not change stored decisions, register devices, or
+activate monitoring credentials.
+
+### Approve an Enrollment
+
+    POST /api/v1/enrollments/{id}/approve
+
+Approves a pending, unexpired enrollment request.
+
+Approval permits the original agent to complete enrollment.
+The decision does not itself register a device or activate
+a monitoring credential.
+
+### Reject an Enrollment
+
+    POST /api/v1/enrollments/{id}/reject
+
+Rejects a pending, unexpired enrollment request.
+
+Rejection is terminal and prevents subsequent enrollment
+completion.
+
+### Decision Request Requirements
+
+Approval and rejection require:
+
+- Verified management HTTPS.
+- A valid administrator session.
+- A canonical endpoint path.
+- An explicit same-origin Origin header.
+- The X-RackOS-CSRF header with the value 1.
+
+Request bodies, query parameters, and content encodings
+are not accepted.
+
+The administrator identity is derived from the authenticated
+persistent session, not from client-supplied request data.
+
+Session authorization is revalidated within the same
+SQLite transaction as the enrollment decision and audit
+event.
+
+A successful decision returns HTTP 200 with the committed
+enrollment representation.
+
+The agent may subsequently complete an approved request
+before the management client performs another read.
+
+Repeated decisions and conflicting state transitions
+are rejected rather than treated as successful retries.
+
+Following an uncertain decision outcome, clients should
+retrieve the current authoritative enrollment state instead
+of automatically repeating the mutation.
+
+### Enrollment Response Status Codes
+
+| HTTP status | Meaning |
+| --- | --- |
+| 200 | Successful retrieval or committed decision |
+| 400 | Invalid identity, query, or mutation request |
+| 401 | Missing, invalid, expired, or revoked administrator session |
+| 403 | Management security or CSRF violation |
+| 404 | Unknown enrollment request |
+| 405 | Unsupported HTTP method |
+| 409 | Enrollment is no longer eligible for the requested decision |
+| 500 | Sanitized repository, persistence, or audit failure |
+
+Enrollment repository operations use five-second deadlines.
+
+Responses are protected by the management cache policy.
+
+Enrollment reads and decisions do not renew administrator
+session activity.
+
+See [Agent Enrollment Approval](agent-enrollment-approval.md)
+for the enrollment state machine, clock semantics, audit
+behavior, agent recovery, and compatibility requirements.
 
 ## List Devices
 
@@ -728,6 +966,17 @@ are read-only.
 Administrator authentication endpoints modify only
 the associated authentication and session state.
 
+Enrollment approval and rejection are explicitly supported
+administrative mutations.
+
+Enrollment decisions require transactional administrator
+authorization and corresponding audit recording.
+
+Enrollment credential activation occurs separately through
+the authenticated agent gRPC service.
+
+Device revocation and removal remain local CLI operations.
+
 Agent credentials, enrollment tokens, credential
 hashes, and private certificate keys are not
 included in responses.
@@ -785,6 +1034,9 @@ go test -race -count=1 -v \
 - No device-list pagination or filtering.
 - No client-selectable historical sorting.
 - No device modification or deletion endpoints.
+- No management API for invitation creation or revocation.
+- No bulk enrollment approval.
+- No automatic terminal enrollment history retention policy.
 - No cross-device performance aggregation.
 - No historical downsampling.
 - No retention configuration API.
