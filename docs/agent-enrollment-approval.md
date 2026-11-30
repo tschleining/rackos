@@ -1,6 +1,6 @@
 # Agent Enrollment Approval
 
-Status: Proposed implementation contract.
+Status: Implemented in the current development baseline.
 
 ## Overview
 
@@ -148,7 +148,62 @@ Expiration enforcement must not depend on a background cleanup worker.
 
 Expired requests require a new enrollment invitation.
 
-Enrollment queries must be bounded. Terminal record retention and cleanup behavior will be defined before implementation is finalized.
+Enrollment queries use bounded keyset pagination.
+
+Terminal enrollment records are retained as administrative
+history. Automatic terminal record retention and deletion
+policies are not implemented.
+
+Local terminal enrollment discard does not remove appliance
+enrollment records or administrator audit events.
+
+### Persistent Enrollment Clock
+
+Database migration 12 introduces a persistent enrollment
+clock watermark shared by enrollment repository instances.
+
+The watermark records the highest committed enrollment
+clock observation in Unix milliseconds.
+
+Clock observations are evaluated after acquiring the
+SQLite writer lock.
+
+Effective enrollment time is the greater of the observed
+appliance wall clock and the persistent watermark.
+
+Once expiration has been observed and committed, rolling
+the wall clock backward cannot make the request eligible
+for enrollment again.
+
+Invitation issuance, invitation revocation, first-time
+invitation consumption, administrator decisions, and
+first-time enrollment completion fail closed when clock
+rollback is detected.
+
+Authenticated status retrieval and administrative queries
+use the effective enrollment clock.
+
+Identical authenticated completion retries remain available
+for previously completed requests whose original device
+registration and monitoring credential remain valid.
+
+Enrollment decisions and first-time completion recheck
+the clock within their respective transactions.
+
+Enrollment operation failures roll back their associated
+state changes. Clock observations are preserved when the
+outer transaction can commit successfully.
+
+Database upgrades initialize the watermark from existing
+enrollment lifecycle timestamps rather than future
+expiration deadlines.
+
+The watermark survives normal appliance restarts.
+
+This mechanism is not an independent trusted time source.
+It cannot detect clock changes that were never observed
+by the enrollment repository or protect against restoration
+of an older database backup.
 
 ### Effective Expiration State
 
@@ -156,7 +211,9 @@ Expiration is computed from the persisted enrollment deadline.
 
 The database stores pending, approved, rejected, and completed states. Pending and approved requests are presented as expired when the appliance clock reaches their expiration timestamp.
 
-Status retrieval does not modify persisted enrollment state.
+Status retrieval may advance the persistent enrollment
+clock watermark. It does not modify stored request decisions,
+extend enrollment deadlines, or activate credentials.
 
 Administrative approval and enrollment completion must independently enforce the expiration deadline inside their respective transactions.
 
@@ -301,7 +358,13 @@ The resume option cannot be combined with appliance address or CA overrides.
 
 Resuming first attempts authenticated enrollment status retrieval.
 
-If the pending credential is not recognized and no completed local identity exists, the agent may retry the original persisted submission.
+If status retrieval returns Unauthenticated, the agent
+may retry the original persisted submission only when no
+completed local identity and no persistent enrollment
+binding exist.
+
+A bound request must never automatically resubmit its
+invitation following an authentication failure.
 
 The agent does not generate replacement credentials or obtain another invitation automatically.
 
@@ -313,7 +376,12 @@ Each RPC operation permits at most six attempts.
 
 Authentication failures, protocol incompatibilities, malformed responses, and invalid state transitions are not automatically retried.
 
-The appliance installation identity and enrollment expiration timestamp must remain consistent throughout an enrollment execution.
+The appliance installation identity and enrollment
+expiration timestamp must remain consistent across RPC
+responses and subsequent agent invocations.
+
+The first accepted response establishes a persistent
+identity binding before further polling or completion.
 
 The appliance remains authoritative for expiration and approval.
 
@@ -460,17 +528,25 @@ Pending state must not be removed until the completed identity has been securely
 
 Pending state must never be included in logs or diagnostic output.
 
-Automatic pending state deletion, terminal enrollment recovery, and reconciliation of interrupted completion are implemented separately from initial state publication.
+Initial state publication, completed state finalization,
+authenticated terminal enrollment discard, and interrupted
+publication cleanup are separate storage operations.
+
+Potentially recoverable credential artifacts are preserved
+when automatic cleanup cannot establish that removal is safe.
 
 ## Protocol Compatibility
 
-The version 1 agent protocol will be extended with enrollment submission, status retrieval, and completion RPCs.
+The version 1 agent protocol includes enrollment
+submission, status retrieval, and completion RPCs.
 
 Existing heartbeat, inventory reporting, and performance reporting contracts remain unchanged.
 
 Existing registered agents continue operating using their existing credentials.
 
-The legacy immediate-enrollment RPC must no longer create device registrations after approval enforcement is activated.
+The legacy immediate-enrollment RPC no longer creates
+device registrations. It returns FailedPrecondition and
+cannot bypass administrator approval.
 
 New agents must not fall back to immediate enrollment when communicating with an older appliance.
 
@@ -1061,8 +1137,25 @@ under the exclusive enrollment lock.
 Potentially recoverable credential artifacts are preserved
 when automatic cleanup cannot establish that removal is safe.
 
-Unrelated files and authoritative enrollment state are
-never removed by automatic artifact cleanup.
+Automatic artifact cleanup does not remove or modify
+authoritative pending or completed agent state.
+
+Temporary filenames using the reserved prefixes
+.pending-enrollment-, .enrollment-binding-, and .agent-
+followed by a decimal suffix are reserved for RackOS.
+
+Administrators must not store unrelated files using
+these reserved names.
+
+Cleanup validates file type, permissions, and applicable
+authoritative state before removing recognized artifacts.
+It does not independently authenticate every temporary
+file's contents.
+
+A valid identity binding without pending state may be
+removed as an orphaned recovery artifact. When completed
+state exists, its appliance installation identity must
+match the binding before removal.
 
 Local recovery assumes a private, trusted state directory
 and cooperating processes that respect the enrollment lock.

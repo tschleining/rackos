@@ -3,9 +3,9 @@
 
 ## Overview
 
-The RackOS Web Management Console provides a local, authenticated, 
-read-only interface for monitoring registered
-infrastructure and inspecting stored telemetry.
+The RackOS Web Management Console provides a local, authenticated,
+interface for monitoring registered infrastructure, inspecting
+stored telemetry, and administering agent enrollment.
 
 The console is implemented using React, TypeScript,
 Vite, Tailwind CSS, TanStack Query, React Router,
@@ -19,7 +19,14 @@ runtime or frontend server is not required in production.
 
 - Appliance health, readiness, and version information.
 - Administrator authentication
-- Session restoration and logout
+- Session restoration and logout.
+- Enrollment queue filtering and pagination.
+- Individual enrollment request details.
+- Administrator approval and rejection.
+- Enrollment decision and completion history.
+- Confirmation identity validation.
+- Authoritative decision recovery.
+- Safe presentation of unverified agent metadata.
 - Registered device overview and connectivity status.
 - Device search, filtering, and sorting.
 - Individual device identity and heartbeat information.
@@ -47,7 +54,7 @@ same HTTPS origin.
     RackOS appliance HTTPS server
        |
        +-- Embedded React console
-       +-- Read-only management API
+       +-- Authenticated management API
        +-- SQLite persistence
 
 The frontend does not access SQLite directly.
@@ -198,6 +205,8 @@ Rebuild the integrated appliance after modifying frontend source files.
 | /devices/:deviceId | Device identity and status |
 | /devices/:deviceId/inventory | Hardware inventory |
 | /devices/:deviceId/performance | Latest and historical performance |
+| /enrollments | Enrollment queue |
+| /enrollments/:enrollmentId | Enrollment details |
 | /system | Appliance information |
 
 Production HTTP routing supports direct navigation
@@ -215,7 +224,7 @@ The web console implements an administrator authentication interface using the R
 
 Authentication state is managed independently of React Router and TanStack Query.
 
-When authentication is enabled, protected application components are not mounted until the current administrator session has been verified.
+Administrator authentication is mandatory. Protected application components are not mounted until the current administrator session has been verified.
 
 The authentication boundary supports the following states:
 
@@ -292,6 +301,38 @@ Authentication infrastructure failures lock management access until the current 
 
 See [Management Authentication](management-authentication.md) for the complete authentication API contract.
 
+## Agent Enrollment Management
+
+The enrollment queue defaults to pending requests and supports
+filtering by all five enrollment states.
+
+The queue retrieves pages of 25 requests using API-provided cursors.
+
+Administrators must independently verify the full request identity.
+Agent metadata is self-reported and remains unverified.
+
+Confirmation is bound to the reviewed identity, metadata,
+submission timestamp, and deadline.
+
+Changed information or departure from the pending state
+invalidates an existing confirmation.
+
+Invisible Unicode formatting characters are displayed explicitly.
+Metadata is directionally isolated from surrounding interface content.
+
+Enrollment detail routes require an authoritative read on mount.
+Individual detail reads do not automatically retry failures.
+
+Approval and rejection mutations are never automatically replayed.
+Connectivity interruption during verification releases the busy state
+while keeping further decisions blocked until successful refresh.
+
+Approval does not activate monitoring credentials or register a device.
+
+The appliance remains authoritative for enrollment expiration.
+
+See [Agent Enrollment Approval](agent-enrollment-approval.md).
+
 ## Data Refresh
 
 | Information | Automatic refresh |
@@ -300,6 +341,8 @@ See [Management Authentication](management-authentication.md) for the complete a
 | Appliance readiness | 15 seconds |
 | Device list | 15 seconds |
 | Device details | 15 seconds |
+| Enrollment queue | 15 seconds |
+| Enrollment details | 5 seconds |
 | Hardware inventory | 5 minutes |
 | Latest performance | 30 seconds |
 | Historical performance | 60 seconds |
@@ -387,8 +430,9 @@ navigation to another page.
 
 ## Security
 
-The management console is currently local-only
-and read-only.
+The management console is local-only.
+
+Infrastructure monitoring remains read-only.
 
 The management console requires authenticated administrator access
 over HTTPS using TLS 1.3.
@@ -399,7 +443,8 @@ Authentication tokens are managed exclusively through Secure,
 HttpOnly, SameSite=Strict browser session cookies.
 
 The browser console remains local-only and read-only for infrastructure
-monitoring. Authentication endpoints modify administrator session state.
+monitoring. Supported mutations include administrator authentication
+and transactionally authorized enrollment approval and rejection.
 
 Administrator authentication endpoints, persistent sessions, and the browser authentication interface are implemented.
 
@@ -485,12 +530,39 @@ The historical performance browser test supplies
 controlled telemetry responses to verify production
 chart rendering independently of a running agent.
 
-The browser suite does not require enrollment or
-access to the development appliance database.
+The management browser suite does not require an enrolled agent.
+
+### Enrollment Browser Tests
+
+A separate HTTPS integration environment uses a real appliance
+and compiled rackos-agent and rackosctl executables.
+
+Coverage includes:
+
+- Administrator approval and rejection.
+- Enrollment CSRF protection.
+- Confirmation cancellation.
+- Agent interruption and resumption.
+- Persistent appliance identity binding.
+- Authenticated terminal discard.
+- Connectivity interruption following a committed decision.
+- Authoritative refresh without mutation replay.
+- Successful agent registration.
+
+Both integrated suites use isolated databases and verified TLS.
+Neither accesses development appliance data.
+
+Run both HTTPS integration suites on Linux:
+
+    ./scripts/test-console-https.sh
+
+For Docker-based local validation, stage all intended changes:
+
+    ./scripts/test-ci-local.sh browser
 
 ### Authentication Browser Tests
 
-Build the authentication-enabled production frontend:
+Build the production frontend:
 
 ```bash
 npm --prefix web run build
@@ -519,11 +591,7 @@ The tests do not contact a running appliance or require real administrator crede
 
 They do not validate actual TLS transport, authentication cookie handling, password verification, or persistent session transactions.
 
-Restore the default frontend build after testing:
-
-```bash
-npm --prefix web run build
-```
+The isolated authentication suite uses the same production frontend build. No alternate authentication build configuration is required.
 
 ## Continuous Integration
 
@@ -546,7 +614,6 @@ The integrated console job verifies:
 - Integrated appliance compilation.
 - Integrated Go tests with race detection.
 - Playwright Chromium browser tests.
-- Authentication-enabled production frontend compilation.
 - Administrator authentication component regression tests.
 - Isolated authentication Chromium browser tests.
 - Verified HTTPS appliance browser tests.
@@ -559,16 +626,13 @@ interface.
 The following capabilities are not yet implemented:
 
 - Remote browser management.
-- Interactive agent enrollment and approval.
-- Device administration through the browser.
+- Browser-based device revocation and removal.
+- Browser-based invitation creation and revocation.
+- Bulk enrollment approval.
 - Alert management.
 - Configurable dashboards and widgets.
 - Native integration management.
 - Touchscreen panel interface.
-- Mandatory administrator authentication enforcement by the appliance daemon.
-- Complete authenticated browser-to-appliance integration.
-- Mandatory management HTTPS.
-- Operation-specific administrator authorization.
 
 Long historical time ranges may be incomplete due
 to bounded retrieval.
@@ -578,6 +642,9 @@ Automated browser validation currently targets Chromium.
 ## Related Documentation
 
 - [Management API](management-api.md)
+- [Management Authentication](management-authentication.md)
+- [Agent Enrollment Approval](agent-enrollment-approval.md)
+- [Local Continuous Integration](local-ci.md)
 - [Device Administration](device-administration.md)
 - [Hardware Inventory](hardware-inventory.md)
 - [Performance Metrics](performance-metrics.md)

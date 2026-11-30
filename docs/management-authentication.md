@@ -347,7 +347,7 @@ Cookies are scoped by host rather than TCP port. Management hosts must therefore
 
 ## CSRF Protection
 
-Authentication mutations require:
+Authentication and enrollment decision mutations require:
 
 1. An actual HTTPS connection.
 2. Exactly one matching Origin header.
@@ -360,7 +360,7 @@ RackOS does not authorize cross-origin CORS requests.
 
 Cross-origin form submissions cannot provide the required custom header.
 
-Authentication mutations do not accept requests with missing or ambiguous Origin headers.
+Authentication and enrollment decision mutations do not accept requests with missing or ambiguous Origin headers.
 
 Non-browser authentication clients must explicitly supply the required Origin and custom CSRF header.
 
@@ -403,6 +403,38 @@ Management responses use:
 Clients must distinguish invalid authentication from temporary authentication infrastructure failures.
 
 HTTP 503 must not automatically be interpreted as session expiration.
+
+## Enrollment Decision Authorization
+
+Enrollment approval and rejection require a valid administrator session
+and same-origin CSRF protection.
+
+Persistent session authorization, the enrollment state transition,
+and the corresponding audit event execute within one SQLite transaction.
+
+Session authorization is revalidated before transaction commit.
+Authorization or audit failures roll back the enrollment decision.
+
+Administrator identity is derived from the authenticated session,
+not from client-supplied mutation data.
+
+Successful decisions produce enrollment.approved or enrollment.rejected
+audit events using the enrollment_request target kind.
+
+Enrollment reads and decisions do not renew session activity.
+
+Approval does not register a device or activate monitoring credentials.
+The agent must independently complete enrollment.
+
+The console binds confirmation to the reviewed enrollment information.
+Cached information alone cannot authorize a decision.
+
+Uncertain decision outcomes require authoritative refresh rather
+than automatic mutation replay.
+
+Canceling a browser request cannot undo a committed transaction.
+
+See [Agent Enrollment Approval](agent-enrollment-approval.md).
 
 ## Security Boundaries
 

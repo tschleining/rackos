@@ -5,13 +5,14 @@ A local-first infrastructure monitoring platform for home labs.
 **Status:** Pre-alpha / active development.
 
 RackOS currently provides a working Go-based appliance,
-authenticated agent enrollment, heartbeat monitoring,
+administrator-approved agent enrollment, heartbeat monitoring,
 hardware inventory persistence, native performance
 collection, historical performance reporting, configurable
 automatic retention, read-only storage administration,
 and an embedded browser-based management console.
 
-The management console supports registered device
+The authenticated management console supports agent
+enrollment approval and rejection, registered device
 monitoring, hardware inventory visualization, latest
 performance measurements, and historical performance
 charts without requiring a separate frontend server
@@ -74,7 +75,7 @@ internal/
     credentials/        # Credential management
     database/           # SQLite persistence, migrations and storage inspection
     devices/            # Device management and repositories
-    enrollment/         # Enrollment token management
+    enrollment/         # Invitations, approval and credential activation
     grpcserver/         # gRPC agent server
     httpserver/         # Authenticated management API and frontend serving
     identity/           # Appliance identity
@@ -169,6 +170,40 @@ Additional directories will be introduced incrementally
 as their corresponding components are developed.
 
 
+### Current agent enrollment
+
+RackOS agents currently support secure administrator-approved
+enrollment on Linux and macOS.
+
+1. Create a short-lived, single-use enrollment invitation.
+2. Obtain the appliance agent CA through a trusted channel.
+3. Submit the invitation through agent standard input.
+4. The agent securely persists its request identity and credentials.
+5. Review the pending request in the authenticated management console.
+6. Verify the complete request ID with the intended enrolling agent.
+7. Approve or reject the request.
+8. An approved agent completes enrollment and publishes its local identity.
+9. Start the agent's monitoring command.
+
+An invitation authorizes submission of a pending request,
+not device registration or monitoring access.
+
+Pending requests expire 24 hours after successful submission.
+Approval does not extend that deadline.
+
+Interrupted enrollment can be resumed without generating
+replacement identities or credentials.
+
+Rejected or expired requests support explicit local recovery
+after authenticated verification of their terminal state.
+
+The appliance uses verified TLS and individual agent bearer
+credentials. Mutual TLS and automatic agent credential renewal
+remain planned capabilities.
+
+See [Agent Enrollment Approval](docs/agent-enrollment-approval.md)
+for the complete lifecycle, security guarantees, and recovery behavior.
+
 ### Planned agent onboarding
 1. Install a signed RackOS Agent package on a Linux or Windows system.
 2. Find an appliance over the local network or supply its hostname/IP address.
@@ -179,9 +214,11 @@ as their corresponding components are developed.
 7. Continue reporting telemetry, reconnecting and renewing credentials automatically when authorized.
 Installers must not put enrollment codes in command-line arguments, shell history or logs. Discovery only creates candidates; it never grants monitoring credentials.
 Development roadmap
-- [ ] Bootstrap Go appliance daemon and SQLite persistence
-- [ ] Implement the versioned agent protocol and local agent collectors
-- [ ] Build secure enrollment, approval, renewal and revocation
+- [x] Bootstrap Go appliance daemon and SQLite persistence
+- [x] Implement the versioned agent protocol and native Linux/macOS collectors
+- [x] Implement secure invitation-based enrollment, administrator approval and credential revocation
+- [x] Harden enrollment expiration, interruption recovery and console decision handling
+- [ ] Implement mutual TLS and automatic agent credential renewal
 - [x] Display connected agents and basic host metrics in the web console
 - [ ] Create the touch-optimized 1U panel interface
 - [ ] Add agentless health checks and the first Proxmox connector
@@ -287,7 +324,7 @@ Open the management console in a browser:
     https://127.0.0.1:8080
 
 The integrated executable serves both the React
-management console and the read-only management API.
+management console and the authenticated management API.
 
 No separate frontend server or Node.js runtime is
 required when running the integrated executable.
@@ -295,6 +332,8 @@ required when running the integrated executable.
 The management console provides:
 
 - Appliance health and readiness information.
+- Pending agent enrollment review, approval and rejection.
+- Enrollment history and registered device correlation.
 - Registered device monitoring.
 - Device search, filtering, and sorting.
 - Hardware inventory visualization.
@@ -302,8 +341,11 @@ The management console provides:
 - Historical performance charts.
 - Automatic refresh and cached data warnings.
 
-The management interface remains local-only
-and read-only.
+The management interface remains local-only.
+
+Infrastructure monitoring is read-only. Administrator
+authentication and explicit enrollment decisions are the
+supported browser mutation workflows.
 
 Administrator authentication endpoints, persistent sessions, and the browser authentication interface are implemented.
 
@@ -314,8 +356,6 @@ The console requires a valid administrator session before displaying protected m
 Management HTTPS and administrator authentication cannot be disabled through runtime configuration or frontend build settings.
 
 See [Management Authentication](docs/management-authentication.md) for administrator setup, authentication policies, and security requirements.
-
-#### Frontend Development
 
 #### Frontend Development
 
@@ -343,6 +383,85 @@ The standalone Vite development server remains available for isolated frontend d
 
 See [Web Management Console](docs/web-console.md) for architecture, build instructions, security requirements, and testing documentation.
 
+
+#### Enroll and Run an Agent
+
+These commands assume an initialized, running integrated
+appliance and a local development agent using the default
+agent gRPC address.
+
+Build the agent and administrative CLI if necessary:
+
+```bash
+go build -o bin/rackos-agent ./cmd/rackos-agent
+go build -o bin/rackosctl ./cmd/rackosctl
+```
+
+The agent uses the appliance CA at:
+
+    ./data/pki/ca.crt
+
+This is distinct from the management HTTPS CA.
+
+Verify the agent CA through a trusted channel before
+using it for enrollment.
+
+Create an invitation and securely pass it to the agent
+through standard input:
+
+```bash
+(
+  set -o pipefail
+
+  ./bin/rackosctl enrollment create \
+    --ttl 15m \
+    --data-dir ./data | \
+    ./bin/rackos-agent enroll \
+      --address 127.0.0.1:50051 \
+      --ca ./data/pki/ca.crt \
+      --state-dir ./data/agent-local
+)
+```
+
+Run the preceding pipeline in Bash or another shell
+supporting pipefail.
+
+Open the local management console, sign in, and navigate
+to Enrollments. Compare the full request ID displayed
+by the agent with the request shown in the console.
+
+Approve the request and allow the agent to finish
+enrollment before starting monitoring:
+
+```bash
+./bin/rackos-agent run --state-dir ./data/agent-local
+```
+
+If enrollment is interrupted, resume the original request:
+
+```bash
+./bin/rackos-agent enroll --resume \
+  --state-dir ./data/agent-local
+```
+
+For an authenticated rejected or expired request, explicitly
+discard its local recovery information:
+
+```bash
+./bin/rackos-agent enroll-discard \
+  --confirm REQUEST_ID \
+  --state-dir ./data/agent-local
+```
+
+Replace REQUEST_ID with the complete request identity.
+Terminal discard cannot remove a completed agent identity
+or discard an active enrollment.
+
+Create a new invitation before attempting a fresh enrollment
+following terminal discard.
+
+Never supply invitation or monitoring credentials through
+command-line arguments or publish them in diagnostic logs.
 
 #### Collect Local Performance Metrics
 
@@ -517,6 +636,14 @@ The currently implemented security controls include:
 - Read-only agent metrics collection.
 - No general-purpose remote shell.
 - Short-lived, one-time enrollment invitations.
+- Explicit administrator approval and rejection.
+- Separate invitation, pending enrollment and monitoring credentials.
+- Transactional invitation consumption and credential activation.
+- Persistent enrollment expiration and clock rollback protection.
+- Interrupted enrollment recovery with persistent appliance identity binding.
+- Authenticated terminal enrollment discard.
+- Transactional administrator enrollment decision audit events.
+- CSRF-protected enrollment decisions and authoritative refresh recovery.
 - Verified appliance identity and TLS 1.3 transport.
 - Individual agent bearer credentials.
 - Protected local credential storage.
@@ -553,12 +680,11 @@ Remote management access must remain disabled.
 Planned security capabilities include:
 
 - Operation-specific administrator authorization.
-- Explicit interactive agent approval.
 - Mutually authenticated agent TLS.
 - Automatic agent credential renewal.
 - Permission-scoped integrations.
 - Isolation for untrusted extensions.
-- Auditable administrative actions.
+- Broader administrative action auditing.
 
 Please do not publish vulnerability details or
 secrets in public issues.
@@ -579,6 +705,18 @@ Its upstream license and provenance are retained in
 The RackOS name is a working name and requires a trademark/name clearance review before commercialization.
 
 ### Implemented Features
+- Administrator-approved agent enrollment.
+- Transactional invitation consumption and pending request creation.
+- Authenticated enrollment status polling and idempotent completion.
+- Persistent enrollment deadline and clock rollback enforcement.
+- Private, bounded agent credential state storage.
+- Persistent appliance identity binding across agent restarts.
+- Interrupted enrollment recovery and terminal state discard.
+- Enrollment queue filtering and keyset pagination.
+- Authenticated console approval and rejection with transactional audit events.
+- Confirmation identity validation and interrupted decision recovery.
+- Safe presentation of unverified Unicode enrollment metadata.
+- Real-agent HTTPS enrollment and recovery integration tests.
 - Native mounted filesystem discovery on Linux and macOS.
 - Filesystem capacity, utilization, and reserved space monitoring.
 - Cumulative disk read and write activity monitoring.
