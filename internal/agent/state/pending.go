@@ -290,6 +290,7 @@ func SavePending(dir string, s PendingState) error {
 	}
 
 	data = append(data, '\n')
+	defer clear(data)
 
 	if len(data) > maxPendingStateBytes {
 		return ErrInvalidPendingState
@@ -362,7 +363,13 @@ func LoadPending(dir string) (PendingState, error) {
 
 	path := filepath.Join(dir, PendingFilename)
 
-	info, err := os.Lstat(path)
+	data, err := readPrivateStateFile(
+		path,
+		maxPendingStateBytes,
+		true,
+		ErrInvalidPendingState,
+	)
+
 	if err != nil {
 		return PendingState{}, fmt.Errorf(
 			"load pending enrollment state: %w",
@@ -370,44 +377,7 @@ func LoadPending(dir string) (PendingState, error) {
 		)
 	}
 
-	if !info.Mode().IsRegular() ||
-		info.Mode().Perm() != 0600 ||
-		info.Size() > maxPendingStateBytes {
-		return PendingState{}, ErrInvalidPendingState
-	}
-
-	file, err := os.Open(path)
-	if err != nil {
-		return PendingState{}, err
-	}
-	defer file.Close()
-
-	openedInfo, err := file.Stat()
-
-	if err != nil {
-		return PendingState{}, err
-	}
-
-	if !os.SameFile(info, openedInfo) ||
-		!openedInfo.Mode().IsRegular() ||
-		openedInfo.Mode().Perm() != 0600 {
-		return PendingState{}, ErrInvalidPendingState
-	}
-
-	data, err := io.ReadAll(
-		io.LimitReader(
-			file,
-			maxPendingStateBytes+1,
-		),
-	)
-
-	if err != nil {
-		return PendingState{}, err
-	}
-
-	if len(data) > maxPendingStateBytes {
-		return PendingState{}, ErrInvalidPendingState
-	}
+	defer clear(data)
 
 	var result PendingState
 

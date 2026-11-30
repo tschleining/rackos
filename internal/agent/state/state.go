@@ -12,7 +12,11 @@ import (
 	"strings"
 )
 
-const Filename = "agent.json"
+const (
+	Filename = "agent.json"
+
+	maxAgentStateBytes = 256 * 1024
+)
 
 var ErrAlreadyEnrolled = errors.New(
 	"agent is already enrolled",
@@ -122,6 +126,11 @@ func Save(dir string, s State) error {
 	}
 
 	data = append(data, '\n')
+	defer clear(data)
+
+	if len(data) > maxAgentStateBytes {
+		return errors.New("agent state file is too large")
+	}
 
 	file, err := os.CreateTemp(dir, ".agent-*")
 	if err != nil {
@@ -172,24 +181,22 @@ func Load(dir string) (State, error) {
 
 	path := filepath.Join(dir, Filename)
 
-	info, err := os.Lstat(path)
+	data, err := readPrivateStateFile(
+		path,
+		maxAgentStateBytes,
+		false,
+		errors.New(
+			"agent state file must be private, regular and bounded",
+		),
+	)
+
 	if err != nil {
 		return State{}, fmt.Errorf(
 			"load agent state: %w", err,
 		)
 	}
 
-	if !info.Mode().IsRegular() ||
-		info.Mode().Perm()&0077 != 0 {
-		return State{}, errors.New(
-			"agent state file must be private and regular",
-		)
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return State{}, err
-	}
+	defer clear(data)
 
 	var s State
 

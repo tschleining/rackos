@@ -128,18 +128,21 @@ function readPublicIdentity(
   }
 }
 
+type AgentOperation =
+  | "enroll"
+  | "blocked"
+  | "resume"
+  | "discard";
+
 function startAgent(
   root: string,
   name: "approve" | "reject",
+  operation: AgentOperation = "enroll",
+  requestID?: string,
 ) {
   const stateDir = join(
     root,
     `agent-${name}`,
-  );
-
-  const invitationPath = join(
-    root,
-    `${name}.invitation`,
   );
 
   const caPath = join(
@@ -149,25 +152,91 @@ function startAgent(
     "ca.crt",
   );
 
-  const invitation =
-    readFileSync(invitationPath);
+  let args: string[];
 
-  // Credentials are supplied through standard
-  // input, never arguments or environment variables.
+  switch (operation) {
+    case "enroll":
+    case "blocked":
+      args = [
+        "enroll",
+        "--address", AGENT_ADDRESS,
+        "--ca", caPath,
+        "--state-dir", stateDir,
+      ];
+      break;
+
+    case "resume":
+      args = [
+        "enroll",
+        "--resume",
+        "--state-dir", stateDir,
+      ];
+      break;
+
+    case "discard":
+      if (!requestID) {
+        throw new Error(
+          "Discard requires a public request identity",
+        );
+      }
+
+      args = [
+        "enroll-discard",
+        "--confirm", requestID,
+        "--state-dir", stateDir,
+      ];
+      break;
+  }
+
+  const invitation =
+    operation === "enroll"
+      ? readFileSync(
+          join(root, `${name}.invitation`),
+        )
+      : undefined;
+
   const child = spawn(
     join(root, "rackos-agent"),
-    [
-      "enroll",
-      "--address", AGENT_ADDRESS,
-      "--ca", caPath,
-      "--state-dir", stateDir,
-    ],
+    args,
     {
       stdio: [
         "pipe",
         "ignore",
-        "ignore",
+        "pipe",
       ],
+    },
+  );
+
+  // Detect only the known input readiness marker.
+  // Never retain or attach arbitrary agent diagnostics.
+  const inputMarker =
+    "Reading enrollment token from standard input";
+
+  let inputReady = false;
+  let diagnosticTail = "";
+
+  child.stderr.on(
+    "data",
+    (chunk: Buffer) => {
+      if (
+        operation !== "blocked" ||
+        inputReady
+      ) {
+        return;
+      }
+
+      const candidate =
+        diagnosticTail +
+        chunk.toString("utf8");
+
+      inputReady =
+        candidate.includes(inputMarker);
+
+      diagnosticTail = inputReady
+        ? ""
+        : candidate.slice(
+            -(inputMarker.length - 1),
+          );
     },
   );
 
@@ -195,12 +264,19 @@ function startAgent(
   // An early process failure must not create
   // an unhandled broken-pipe exception.
   child.stdin.on("error", () => {
-    invitation.fill(0);
+    invitation?.fill(0);
   });
 
-  child.stdin.end(invitation, () => {
-    invitation.fill(0);
-  });
+  if (invitation !== undefined) {
+    child.stdin.end(invitation, () => {
+      invitation.fill(0);
+    });
+  } else if (operation !== "blocked") {
+    child.stdin.end();
+  }
+
+  // In blocked mode, deliberately leave stdin
+  // open without supplying any credentials.
 
   async function waitForClose(
     timeoutMs: number,
@@ -239,7 +315,36 @@ function startAgent(
       "agent.json",
     ),
 
+    bindingPath: join(
+      stateDir,
+      "enrollment-binding.json",
+    ),
+
+    inputReady: () => inputReady,
+
     exitResult: () => result,
+
+    async interrupt(): Promise<void> {
+      if (result !== null) {
+        throw new Error(
+          "Agent exited before interruption",
+        );
+      }
+
+      if (!child.kill("SIGTERM")) {
+        throw new Error(
+          "Unable to interrupt enrollment agent",
+        );
+      }
+
+      // No SIGKILL fallback here. This is an
+      // assertion of graceful signal handling.
+      if (!(await waitForClose(5_000))) {
+        throw new Error(
+          "Enrollment agent ignored cancellation",
+        );
+      }
+    },
 
     async stop(): Promise<void> {
       if (result !== null) {
@@ -318,6 +423,24 @@ async function waitForPending(
       timeout: 15_000,
     },
   ).toBe("pending");
+
+  await expect.poll(
+    () => existsSync(agent.bindingPath),
+    {
+      timeout: 15_000,
+    },
+  ).toBe(true);
+
+  expect(
+    statSync(agent.bindingPath).mode & 0o777,
+  ).toBe(0o600);
+
+  expect(
+    readPublicIdentity(
+      agent.bindingPath,
+      "request_id",
+    ),
+  ).toBe(requestID);
 
   expect(agent.exitResult()).toBeNull();
 
@@ -526,6 +649,45 @@ test(
         ),
       ).toBeVisible();
 
+      // Interrupt a real agent while it waits
+      // for invitation input on an open stdin.
+      const blockedAgent = startAgent(
+        root,
+        "approve",
+        "blocked",
+      );
+
+      agents.push(blockedAgent);
+
+      await expect.poll(
+        () => blockedAgent.inputReady(),
+        {
+          timeout: 15_000,
+        },
+      ).toBe(true);
+
+      await blockedAgent.interrupt();
+
+      expect(
+        blockedAgent.exitResult(),
+      ).toEqual({
+        code: 1,
+        signal: null,
+        spawnFailed: false,
+      });
+
+      for (const path of [
+        blockedAgent.pendingPath,
+        blockedAgent.bindingPath,
+        blockedAgent.completedPath,
+      ]) {
+        expect(existsSync(path)).toBe(false);
+      }
+
+      // Reuse the same state directory below.
+      // Successful enrollment also demonstrates
+      // that interruption released the lock.
+
       // Phase 2: start two independent real agents.
       const approvingAgent = startAgent(
         root,
@@ -556,6 +718,71 @@ test(
       expect(
         approvedRequestID === rejectedRequestID,
       ).toBe(false);
+
+      await approvingAgent.interrupt();
+
+      expect(
+        approvingAgent.exitResult(),
+      ).toEqual({
+        code: 1,
+        signal: null,
+        spawnFailed: false,
+      });
+
+      expect(
+        readPublicIdentity(
+          approvingAgent.pendingPath,
+          "request_id",
+        ),
+      ).toBe(approvedRequestID);
+
+      expect(
+        readPublicIdentity(
+          approvingAgent.bindingPath,
+          "request_id",
+        ),
+      ).toBe(approvedRequestID);
+
+      const refusedDiscard = startAgent(
+        root,
+        "approve",
+        "discard",
+        approvedRequestID,
+      );
+
+      agents.push(refusedDiscard);
+
+      await expect.poll(
+        () => refusedDiscard.exitResult(),
+        {
+          timeout: 20_000,
+        },
+      ).toEqual({
+        code: 1,
+        signal: null,
+        spawnFailed: false,
+      });
+
+      expect(
+        readPublicIdentity(
+          approvingAgent.pendingPath,
+          "request_id",
+        ),
+      ).toBe(approvedRequestID);
+
+      expect(
+        readPublicIdentity(
+          approvingAgent.bindingPath,
+          "request_id",
+        ),
+      ).toBe(approvedRequestID);
+
+      expect(
+        await readEnrollmentState(
+          page,
+          approvedRequestID,
+        ),
+      ).toBe("pending");
 
       // Pending enrollment must not register
       // any devices or activate monitoring.
@@ -707,11 +934,20 @@ test(
         ),
       ).toBeVisible();
 
-      // The actual agent must observe approval,
-      // complete through gRPC, and publish its
-      // registered local identity.
+      // Resume the original request after approval.
+      // No invitation, CA or address override is supplied.
+      const resumedAgent = startAgent(
+        root,
+        "approve",
+        "resume",
+      );
+
+      agents.push(resumedAgent);
+
+      // The resumed agent must complete the same
+      // approved request and publish its identity.
       await expect.poll(
-        () => approvingAgent.exitResult(),
+        () => resumedAgent.exitResult(),
         {
           timeout: 20_000,
         },
@@ -723,25 +959,31 @@ test(
 
       expect(
         existsSync(
-          approvingAgent.completedPath,
+          resumedAgent.completedPath,
         ),
       ).toBe(true);
 
       expect(
         existsSync(
-          approvingAgent.pendingPath,
+          resumedAgent.pendingPath,
+        ),
+      ).toBe(false);
+
+      expect(
+        existsSync(
+          resumedAgent.bindingPath,
         ),
       ).toBe(false);
 
       expect(
         statSync(
-          approvingAgent.completedPath,
+          resumedAgent.completedPath,
         ).mode & 0o777,
       ).toBe(0o600);
 
       const deviceID =
         readPublicIdentity(
-          approvingAgent.completedPath,
+          resumedAgent.completedPath,
           "device_id",
         );
 
@@ -840,6 +1082,48 @@ test(
           exact: true,
         }),
       ).toHaveCount(0);
+
+      expect(
+        readPublicIdentity(
+          rejectingAgent.bindingPath,
+          "request_id",
+        ),
+      ).toBe(rejectedRequestID);
+
+      const terminalDiscard = startAgent(
+        root,
+        "reject",
+        "discard",
+        rejectedRequestID,
+      );
+
+      agents.push(terminalDiscard);
+
+      await expect.poll(
+        () => terminalDiscard.exitResult(),
+        {
+          timeout: 20_000,
+        },
+      ).toEqual({
+        code: 0,
+        signal: null,
+        spawnFailed: false,
+      });
+
+      for (const path of [
+        rejectingAgent.pendingPath,
+        rejectingAgent.bindingPath,
+        rejectingAgent.completedPath,
+      ]) {
+        expect(existsSync(path)).toBe(false);
+      }
+
+      expect(
+        await readEnrollmentState(
+          page,
+          rejectedRequestID,
+        ),
+      ).toBe("rejected");
 
       // Phase 7: exactly one device must have
       // registered across both enrollment attempts.
