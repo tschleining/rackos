@@ -233,6 +233,46 @@ destinations.
 Operating system routing and firewall controls remain
 necessary security boundaries.
 
+### Shared Network Connection Boundary
+
+Monitoring executors share an internal protected
+network dialer.
+
+The dialer accepts typed IPv4 address and port values
+rather than arbitrary hostnames or URL strings.
+
+Destination authorization is repeated immediately
+before each outbound connection attempt.
+
+The underlying network dialer uses explicit IPv4
+TCP connections to canonical IP literals.
+
+DNS resolution and IPv6 fallback are not used.
+
+Connection attempts have a maximum timeout of
+10 seconds and preserve earlier caller deadlines.
+
+Connections returned alongside failures or observed
+cancellation are closed before returning.
+
+Successful connection ownership transfers to the
+calling executor.
+
+Network errors are normalized into bounded diagnostic
+categories without exposing raw operating system errors.
+
+Local resource exhaustion and unexpected connection
+failures are classified as internal monitoring failures.
+
+Executor cancellation must not establish an unhealthy
+target state.
+
+The connection timeout does not independently bound
+subsequent application protocol operations.
+
+Executors remain responsible for complete execution
+deadlines and connection cleanup.
+
 ## TCP Monitoring
 
 TCP checks attempt to establish a connection to the
@@ -248,6 +288,50 @@ service banners.
 
 Connection refusal, timeout, and network failure are
 represented through bounded result classifications.
+
+### TCP Executor Implementation
+
+The network executor validates check configuration,
+identity, revision, enabled status, and timestamps
+before initiating network operations.
+
+All TCP connections use the shared protected dialer.
+
+Successful connection establishment is sufficient
+to establish TCP connectivity.
+
+Connections are closed immediately without sending
+application payloads or retrieving service banners.
+
+Execution results use appliance-generated UUID version
+4 identities.
+
+Wall-clock execution timestamps are normalized to UTC
+with millisecond precision.
+
+Elapsed execution duration is measured using the Go
+monotonic clock.
+
+Reversed execution timestamps and configurations dated
+after the current appliance time are rejected.
+
+The configured execution timeout may produce a
+classified timeout result.
+
+Parent context cancellation or expiration prevents
+an execution result from being returned.
+
+Local resource failures and unavailable interface
+information produce internal failure classifications.
+
+Destination authorization failures produce policy
+denial classifications.
+
+The executor does not modify configuration or persist
+execution results.
+
+TCP connectivity does not establish application
+protocol health or overall host availability.
 
 ## HTTP and HTTPS Monitoring
 
@@ -296,6 +380,149 @@ or allow destination policy bypass.
 Certificate verification cannot be disabled.
 
 Custom certificate trust configuration is deferred.
+
+### HTTP Executor Implementation
+
+HTTP monitoring uses a dedicated Go HTTP transport
+for each execution.
+
+Requests use structured configuration and an explicit
+IPv4 destination and TCP port.
+
+The executor performs a single HTTP exchange using
+the transport RoundTrip operation.
+
+Redirect destinations are neither followed nor used
+to establish additional connections.
+
+The transport verifies its requested destination
+against the configured monitoring target.
+
+All outbound connections use the shared protected dialer.
+
+Repeated connection attempts within an execution
+are rejected.
+
+Environment-configured proxies, persistent connection
+reuse, automatic compression, and cookie storage
+are not used.
+
+Response headers are limited to 16384 bytes.
+
+Successful response headers are sufficient to establish
+HTTP health.
+
+Response bodies are closed without deliberate
+application-level consumption or retention.
+
+The configured execution deadline applies to connection
+establishment and the HTTP request and response exchange.
+
+Known network failures retain their bounded diagnostic
+classifications.
+
+Unrecognized protocol errors are conservatively
+classified as internal monitoring failures.
+
+Parent context cancellation prevents publication of
+an execution result.
+
+### HTTPS Executor Implementation
+
+HTTPS monitoring shares the existing HTTP execution
+and response status evaluation implementation.
+
+TLS connection establishment uses the same protected
+network dialer as TCP and HTTP monitoring.
+
+The TLS verification identity is independent of the
+authorized network connection destination.
+
+When no TLS server name is configured, certificate
+verification uses the configured IPv4 address.
+
+When a TLS server name is configured, certificate
+verification, SNI, and HTTP authority use that name.
+
+The configured server name does not trigger DNS
+resolution or change the connection destination.
+
+Production certificate verification uses the operating
+system trust store.
+
+Certificate verification bypasses are not supported.
+
+Outbound monitoring requires TLS 1.2 or newer.
+
+Existing management and agent transport security
+requirements remain unchanged.
+
+HTTP/2 and HTTP/3 are not supported by the initial
+HTTPS monitoring implementation.
+
+The TLS handshake and subsequent HTTP exchange remain
+subject to the configured execution deadline.
+
+HTTP requests are transmitted only after successful
+TLS verification.
+
+Certificate chain, expiration, and identity verification
+failures produce TLS verification failure classifications.
+
+An unavailable local system trust store produces an
+internal monitoring failure classification.
+
+Raw TLS errors and certificate diagnostics are not
+exposed through execution results.
+
+Temporary certificate authorities may be used through
+private test-only configuration paths.
+
+Custom production certificate trust configuration
+remains outside the initial implementation scope.
+
+### HTTP and HTTPS Connection Ownership
+
+Destination authorization and TCP connection
+establishment complete synchronously before the
+HTTP transport is invoked.
+
+HTTPS certificate verification also completes
+before the transport is invoked.
+
+The executor retains ownership of the underlying
+network connection throughout execution.
+
+The dedicated HTTP transport can claim an existing
+connection exactly once.
+
+The transport cannot independently initiate network
+connections, resolve destination hostnames, or
+select alternate destinations.
+
+Plain HTTP and HTTPS use separate connection claim
+callbacks. Protocol fallback is prohibited.
+
+Cancellation releases the underlying connection.
+
+The connection deadline covers the remaining TLS
+and HTTP protocol operations.
+
+Underlying connections are closed before response
+body cleanup.
+
+HTTP protocol upgrades are not followed or retained.
+
+Local interface enumeration remains synchronous.
+It cannot independently be interrupted through a
+Go context.
+
+An interface lookup exceeding the execution deadline
+must not initiate a subsequent connection or establish
+a target timeout result.
+
+The scheduler must account for an execution until
+its synchronous executor call has returned.
 
 ## Execution Results
 
