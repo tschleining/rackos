@@ -288,6 +288,9 @@ var migrations = []string{
 
 	// Migration 012: Enrollment clock.
 	migration012EnrollmentClock,
+
+	// Migration 013: Appliance-native monitoring.
+	migration013Monitoring,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

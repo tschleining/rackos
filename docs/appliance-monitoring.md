@@ -1,0 +1,665 @@
+# Appliance-Native Monitoring
+
+Status: Proposed implementation contract.
+
+## Overview
+
+RackOS provides independent infrastructure monitoring
+through appliance-executed health checks.
+
+Health checks do not require an installed or registered
+RackOS agent.
+
+Appliance-native monitoring complements existing agent
+telemetry rather than replacing it.
+
+Monitoring operations originate from the appliance.
+
+## Design Objectives
+
+- Monitor infrastructure independently of installed agents.
+- Detect service and network availability failures.
+- Isolate individual health-check failures.
+- Bound execution time and resource consumption.
+- Persist recent health-check results.
+- Provide authenticated administrative configuration.
+- Prevent unrestricted outbound network access.
+- Preserve existing agent and appliance compatibility.
+
+## Monitoring Identity
+
+Each health check has an independent UUID version 4
+identity.
+
+A health check does not require an associated registered
+device identity.
+
+Health checks may eventually be associated with a shared
+infrastructure asset model.
+
+Target addresses are not trusted infrastructure identities.
+
+## Initial Check Types
+
+| Type | Purpose |
+| --- | --- |
+| tcp | Verify successful TCP connection establishment |
+| http | Verify a successful HTTP response |
+| https | Verify a successful HTTP response over verified TLS |
+
+Check execution must not modify remote configuration.
+
+HTTP monitoring uses GET requests to explicitly approved
+health endpoints.
+
+Administrators must only configure endpoints intended
+for safe, repeated monitoring requests.
+
+## Health Check Configuration
+
+Each check contains:
+
+- Unique check identity.
+- Configuration revision.
+- Display name.
+- Check type.
+- Target IPv4 address.
+- Target TCP port.
+- Optional HTTP request path.
+- Optional HTTPS server identity.
+- Execution interval.
+- Execution timeout.
+- Enabled status.
+- Creation timestamp.
+- Modification timestamp.
+
+Configuration revisions prevent stale execution results
+from modifying the health state of changed checks.
+
+Display names and request paths must be bounded and
+validated.
+
+Unknown check types and unsupported configuration
+combinations must be rejected.
+
+## Execution Limits
+
+| Setting | Initial value |
+| --- | --- |
+| Default interval | 60 seconds |
+| Minimum interval | 30 seconds |
+| Maximum interval | 86400 seconds |
+| Default timeout | 5 seconds |
+| Minimum timeout | 1 second |
+| Maximum timeout | 10 seconds |
+| Maximum configured checks | 128 |
+| Maximum concurrent executions | 8 |
+| Concurrent executions per check | 1 |
+| Maximum retained results per check | 1024 |
+
+Execution timeout must be shorter than the check interval.
+
+These limits are enforced by the appliance rather than
+trusted to frontend validation.
+
+Changes to these limits require explicit review.
+
+## Outbound Network Policy
+
+Monitoring is restricted to explicitly permitted private
+IPv4 network ranges in the initial implementation.
+
+The appliance operator configures permitted destination
+CIDRs through local appliance configuration.
+
+An absent or empty permitted network configuration
+denies outbound monitoring connections.
+
+Permitted CIDRs must be contained within RFC 1918
+private IPv4 address ranges.
+
+The following destinations are prohibited:
+
+- Loopback addresses.
+- Unspecified addresses.
+- Link-local addresses.
+- Multicast addresses.
+- Broadcast addresses.
+- Publicly routable addresses.
+- Appliance-owned local interface addresses.
+
+Destination policy is enforced before every execution
+and at the outbound connection boundary.
+
+A previously valid health-check configuration does not
+override a subsequently restricted network policy.
+
+Policy-denied checks do not initiate network connections.
+
+The initial implementation accepts canonical IPv4
+literals rather than arbitrary DNS destinations.
+
+IPv6 targets, DNS resolution, and automatic network
+discovery require separate implementation contracts.
+
+Application-level destination restrictions supplement,
+but do not replace, operating system network isolation,
+firewall rules, and trusted routing configuration.
+
+### Configuration Validation
+
+New health-check configurations default to disabled.
+
+Display names are limited to 128 UTF-8 bytes.
+Control characters and Unicode formatting characters
+are rejected.
+
+HTTP paths are limited to 1024 bytes and use a
+restricted origin-relative path syntax.
+
+Percent encoding, traversal segments, duplicate path
+separators, query strings, and fragments are rejected.
+
+HTTPS server names use canonical lowercase ASCII
+DNS names with a maximum length of 253 bytes.
+
+Execution intervals and timeouts use whole-second
+precision.
+
+### Destination Policy Implementation
+
+The maximum permitted network count is 64.
+
+Network prefixes must use canonical IPv4 CIDR notation.
+Noncanonical, duplicate, overlapping, and nonprivate
+network prefixes are rejected.
+
+The destination policy is immutable after construction.
+An empty policy denies all destinations.
+
+Appliance interface addresses and network masks are
+retrieved independently for every authorization.
+
+Unavailable or invalid interface information prevents
+outbound monitoring connections.
+
+Network and broadcast addresses are rejected when
+identified through permitted CIDRs or local interface
+subnet masks.
+
+IPv4 point-to-point /31 networks and /32 host routes
+are supported.
+
+The policy cannot infer every remote network boundary.
+Operators must configure permitted networks accurately
+and must not explicitly authorize remote broadcast
+destinations.
+
+Operating system routing and firewall controls remain
+necessary security boundaries.
+
+## TCP Monitoring
+
+TCP checks attempt to establish a connection to the
+configured destination and port.
+
+Successful connection establishment produces a
+successful check result.
+
+The connection is closed immediately after verification.
+
+TCP checks do not send application payloads or retrieve
+service banners.
+
+Connection refusal, timeout, and network failure are
+represented through bounded result classifications.
+
+## HTTP and HTTPS Monitoring
+
+HTTP checks construct requests from validated structured
+configuration rather than accepting arbitrary URLs.
+
+HTTP request paths must be origin-relative and bounded.
+
+User information, fragments, query strings, arbitrary
+request headers, and request bodies are not supported.
+
+HTTP monitoring does not follow redirects.
+
+Environment-configured HTTP proxies are not used.
+
+HTTP responses with status codes from 200 through 299
+produce successful results.
+
+Other HTTP response statuses produce unsuccessful results.
+
+Response headers are bounded.
+
+Response bodies are not retained, logged, or exposed
+through the management API.
+
+HTTPS checks require certificate chain and server identity
+verification.
+
+The initial minimum outbound TLS version is TLS 1.2.
+
+Management and agent transport TLS requirements remain
+unchanged.
+
+An explicitly configured HTTPS server name may establish
+the TLS verification identity without changing the
+approved connection destination.
+
+The HTTP authority must correspond to the configured
+target identity and port.
+
+The executor connects directly to the approved IP address.
+
+Hostname configuration must not trigger DNS resolution
+or allow destination policy bypass.
+
+Certificate verification cannot be disabled.
+
+Custom certificate trust configuration is deferred.
+
+## Execution Results
+
+Each completed execution records:
+
+- Unique result identity.
+- Health check identity.
+- Configuration revision.
+- Execution start timestamp.
+- Execution completion timestamp.
+- Monotonic elapsed duration.
+- Result classification.
+- Optional HTTP response status.
+- Bounded nonsecret diagnostic classification.
+
+Result classifications distinguish:
+
+- Successful execution.
+- Connection refusal.
+- Execution timeout.
+- Network failure.
+- HTTP status failure.
+- TLS verification failure.
+- Destination policy rejection.
+- Internal execution failure.
+
+Diagnostic information must not contain response bodies,
+authorization headers, credentials, or raw operating
+system error strings.
+
+## Effective Health State
+
+| State | Meaning |
+| --- | --- |
+| unknown | No current trustworthy execution result |
+| healthy | Current execution result succeeded |
+| unhealthy | Current execution result detected target failure |
+| disabled | Check execution is administratively disabled |
+
+A newly created check begins in the unknown state.
+
+Internal monitoring failures and destination policy
+rejections must not be reported as target failures.
+
+A check becomes unknown when its latest applicable
+result is no longer sufficiently recent.
+
+The initial freshness threshold is twice the configured
+interval plus the execution timeout.
+
+Future-dated results must not establish current health
+following appliance clock rollback.
+
+Configuration changes invalidate earlier effective
+health state.
+
+Historical results remain associated with the original
+configuration revision.
+
+Disabling a check prevents future scheduled execution
+and exposes the disabled state.
+
+Re-enabling a check requires a fresh execution before
+current health is established.
+
+## Scheduler
+
+The appliance operates a single bounded monitoring
+scheduler.
+
+The scheduler executes only enabled and valid checks.
+
+Concurrent execution is bounded globally and per check.
+
+A check cannot overlap its previous execution.
+
+Scheduling must not accumulate an unbounded queue.
+
+Missed execution intervals are skipped rather than
+replayed after delay or appliance restart.
+
+Checks receive bounded execution contexts.
+
+Timeout and cancellation propagate to outbound network
+operations.
+
+Database operations must not hold transactions open
+while network checks are executing.
+
+Scheduler shutdown prevents new execution and cancels
+outstanding operations.
+
+The scheduler must integrate with the existing appliance
+shutdown lifecycle.
+
+## Persistence
+
+Health-check configuration and execution history are
+stored in the existing appliance SQLite database.
+
+Database migration 013 introduces monitoring persistence.
+
+Existing schema migrations remain unchanged.
+
+Execution results are associated with check identity
+and configuration revision.
+
+Result publication verifies that the configuration
+revision remains current and the check remains enabled.
+
+A delayed execution must not overwrite a newer health
+result or recreate a removed check.
+
+Result insertion and latest-result publication are
+transactional.
+
+Result history is bounded to the most recent 1024
+results per check.
+
+Deleting a health check removes its associated result
+history.
+
+Monitoring result retention is independent of existing
+agent performance retention.
+
+### Monitoring Storage Model
+
+Migration 013 introduces two independent monitoring tables:
+
+- monitoring_checks
+- monitoring_results
+
+Both tables use SQLite STRICT storage.
+
+Monitoring check identities and result identities use
+canonical UUID version 4 representations.
+
+Execution intervals and timeouts are stored as integer
+seconds. Wall-clock timestamps and elapsed durations
+are stored as integer milliseconds.
+
+Execution results use a database-assigned sequence for
+deterministic publication ordering.
+
+The current effective health state is derived from the
+latest applicable result for the current configuration
+revision.
+
+Result history and revision-specific queries use separate
+database indexes.
+
+Result classifications provide bounded diagnostic
+information without storing raw execution error messages.
+
+Execution results with invalid or reversed wall-clock
+timestamps must not be published as valid measurements.
+
+The monitoring repository must enforce configuration
+revision checks, configured check limits, result ordering,
+and result retention within appropriate transactions.
+
+Database constraints supplement application validation
+but do not replace destination authorization.
+
+### Configuration Revision Enforcement
+
+New health-check configurations begin at revision 1.
+
+Configuration updates, enabled status changes, and
+deletion require the expected current revision.
+
+Concurrent mutations using an obsolete revision
+are rejected.
+
+Successful configuration changes increment the revision
+without changing the original check identity or creation
+timestamp.
+
+Identical configuration updates preserve the current
+revision and timestamps.
+
+Disabling and subsequently re-enabling a check creates
+distinct configuration revisions.
+
+Historical results from earlier revisions remain stored
+but cannot establish current health.
+
+Configuration modifications reject timestamps earlier
+than the check's existing modification timestamp.
+
+This is per-check timestamp protection rather than a
+persistent global monitoring clock watermark.
+
+Configuration mutations acquire the SQLite writer lock
+before retrieving and validating current configuration.
+
+Deleting a check cascades to its associated execution
+history.
+
+Configuration mutations expose transaction-scoped
+operations for future administrator session authorization
+and transactional audit recording.
+
+### Execution Result Publication
+
+Execution results use canonical UUID version 4 identities
+generated by the appliance.
+
+The database assigns a separate publication sequence.
+
+Result publication requires an existing, enabled health
+check with the original configuration revision.
+
+Result timestamps must not predate the modification
+timestamp of their applicable configuration revision.
+
+Future-dated results are rejected at publication.
+
+Within a configuration revision, execution start times
+must advance strictly and must not overlap the previous
+published execution.
+
+Replayed results are rejected rather than inserted again.
+
+Wall-clock timestamps and monotonic elapsed durations
+are represented using millisecond precision.
+
+Result classifications and optional HTTP status codes
+must be compatible with the configured monitoring protocol.
+
+Successful TCP results do not contain HTTP status codes.
+Successful HTTP and HTTPS results require a 2xx status.
+
+Result insertion and history pruning occur within the
+same SQLite write transaction.
+
+Retention preserves the most recent 1024 results per
+check across all configuration revisions.
+
+Retention failures roll back the associated publication.
+
+Publishing or pruning results for one check does not
+modify another check's history.
+
+### Result Retrieval and Effective Health
+
+Monitoring status queries retrieve the current check
+configuration and its latest applicable result using
+a single database transaction snapshot.
+
+Effective health is derived rather than persisted
+as a separate health-state field.
+
+Disabled checks report disabled regardless of
+historical execution results.
+
+Enabled checks without a current trustworthy result
+report unknown.
+
+Result freshness is measured from execution completion.
+
+The freshness threshold is twice the configured
+execution interval plus the execution timeout.
+
+Results reaching or exceeding this threshold no longer
+establish current health.
+
+Destination policy rejection and internal execution
+failure establish unknown health rather than unhealthy
+target status.
+
+Future-dated results do not establish current health.
+
+Historical result queries include all retained
+configuration revisions.
+
+History uses descending publication sequence ordering
+and exclusive keyset pagination.
+
+The default page size is 50 results. The maximum page
+size is 100 results.
+
+Separate history page requests do not share a persistent
+database snapshot. Retention may remove older results
+between requests.
+
+Stored results are validated before being returned
+to callers.
+
+Integer ranges are checked before conversion to
+Go timestamps, durations, and HTTP status values.
+
+Historical results from earlier configuration revisions
+are validated against common result invariants rather
+than the current protocol configuration.
+
+History queries are isolated by check identity.
+
+All query parameter values are bound separately from
+SQL statements.
+
+## Administration
+
+Health-check configuration is exposed through the
+authenticated management API.
+
+Administrative mutations require:
+
+- Verified local management HTTPS.
+- A valid administrator session.
+- Same-origin CSRF protection.
+- Transaction-boundary authorization.
+- Transactional administrative audit recording.
+
+Monitoring configuration mutations must not implicitly
+grant broader outbound network permissions.
+
+The permitted network policy remains controlled through
+local appliance configuration.
+
+Ordinary monitoring queries and background refresh do
+not renew administrator session activity.
+
+Administrative responses exclude sensitive internal
+execution diagnostics.
+
+## Web Console
+
+The management console provides:
+
+- Health-check overview.
+- Current health state.
+- Individual check details.
+- Recent execution history.
+- Check creation and configuration.
+- Explicit enable and disable operations.
+- Explicit deletion confirmation.
+- Monitoring execution and freshness information.
+
+The frontend does not execute infrastructure checks
+directly.
+
+The appliance remains authoritative for monitoring
+configuration, execution results, and health state.
+
+## Testing Requirements
+
+Regression testing must verify:
+
+- Strict check configuration validation.
+- Database migration compatibility.
+- Transactional result persistence.
+- Bounded result retention.
+- Destination allowlist enforcement.
+- Rejection of prohibited destinations.
+- No network access following policy rejection.
+- TCP connection success and failure.
+- HTTP response status classification.
+- Verified HTTPS identity and certificate handling.
+- Redirect and proxy bypass prevention.
+- Bounded response handling.
+- Execution timeout and cancellation.
+- Global concurrency limits.
+- Per-check execution isolation.
+- No unbounded scheduling backlog.
+- Configuration revision conflict handling.
+- Disabled and removed check behavior.
+- Stale health result handling.
+- Appliance shutdown coordination.
+- Administrator authentication and CSRF enforcement.
+- Transactional administrative audit recording.
+- Frontend response validation.
+- Integrated appliance monitoring behavior.
+
+Tests must use controlled endpoints or isolated network
+environments.
+
+Regression tests must not probe arbitrary external
+infrastructure.
+
+Production network restrictions must not be weakened
+to accommodate test environments.
+
+## Out of Scope
+
+- ICMP reachability monitoring.
+- Automatic network discovery.
+- IPv6 monitoring.
+- DNS-based connection targets.
+- SNMP monitoring.
+- Authenticated HTTP endpoint monitoring.
+- Custom outbound certificate trust configuration.
+- Proxmox-specific API integration.
+- Remote command execution.
+- Network configuration changes.
+- Automatic remediation.
+- Alert delivery.
+- Plugin-defined check executors.
+- Remote management access.
+
+These capabilities require subsequent implementation
+and security review.
