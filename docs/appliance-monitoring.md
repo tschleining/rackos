@@ -1,6 +1,41 @@
 # Appliance-Native Monitoring
 
-Status: Proposed implementation contract.
+Status: Foundation implemented; execution and integration
+remain under development.
+
+## Implementation Status
+
+The appliance-native monitoring foundation is implemented.
+
+Implemented components include:
+
+- Database migration 013 and monitoring persistence.
+- Health-check configuration models and validation.
+- Outbound destination policy validation.
+- Monitoring configuration repository operations.
+- Configuration revision enforcement.
+- Transactional execution result publication.
+- Bounded execution result history.
+- Execution result retrieval.
+- Effective health-state calculation.
+- Repository, policy, validation, and health-state tests.
+
+The following components remain under development:
+
+- TCP health-check execution.
+- HTTP and HTTPS health-check execution.
+- Runtime scheduling and concurrency management.
+- Appliance lifecycle integration.
+- Authenticated management API endpoints.
+- Administrator-authorized monitoring configuration.
+- Administrative audit integration.
+- Web console configuration and visualization.
+
+The remaining sections describe the implementation contract
+for the completed appliance-native monitoring subsystem.
+
+Requirements documented here do not imply that every
+described capability is currently available at runtime.
 
 ## Overview
 

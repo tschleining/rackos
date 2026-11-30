@@ -26,6 +26,25 @@ other roadmap features are subject to change.
 
 RackOS is being designed for home lab enthusiasts who want an independent, purpose built monitoring appliance rather than another dashboard hosted on the systems they're trying to monitor. The intended flagship hardware, RackOS One, is a 1U touchscreen appliance for 10-inch mini racks. RackOS software is planned to remain freely available, with hardware sales supporting development.
 
+### Getting Started
+
+RackOS is currently available as a source-based installation
+for early adopters and developers.
+
+The installation guide covers:
+
+- System requirements and dependencies.
+- Building the RackOS appliance and integrated web console.
+- Initializing an administrator account.
+- Configuring trusted HTTPS access.
+- Enrolling local and remote monitoring agents.
+- Starting infrastructure monitoring.
+
+**[Installation Guide](docs/installation.md)**
+
+RackOS is pre-alpha software and is not yet recommended
+for production deployments.
+
 
 ### Project goals
 - Independent monitoring: Core health checks run on the appliance, even when monitored hypervisors or services fail. The appliance itself still requires power and network connectivity to perform remote checks.
@@ -80,6 +99,7 @@ internal/
     httpserver/         # Authenticated management API and frontend serving
     identity/           # Appliance identity
     inventory/          # Hardware inventory validation and persistence
+    monitoring/         # Native health-check configuration, validation, persistence and health states
     performance/        # Historical performance storage and queries
     pki/                # PKI and certificate rotation
     retention/          # Retention policy and background cleanup
@@ -134,9 +154,12 @@ scripts/
 
 docs/
   administrator-sessions.md
+  agent-enrollment-approval.md
   agent-protocol.md
+  appliance-monitoring.md
   device-administration.md
   hardware-inventory.md
+  installation.md
   inventory-storage.md
   local-ci.md
   management-api.md
@@ -221,7 +244,12 @@ Development roadmap
 - [ ] Implement mutual TLS and automatic agent credential renewal
 - [x] Display connected agents and basic host metrics in the web console
 - [ ] Create the touch-optimized 1U panel interface
-- [ ] Add agentless health checks and the first Proxmox connector
+- [x] Establish the appliance-native monitoring foundation
+- [ ] Implement TCP and HTTP/HTTPS health-check execution
+- [ ] Implement the appliance-native monitoring scheduler
+- [ ] Integrate native monitoring with the management API
+- [ ] Integrate native monitoring with the web console
+- [ ] Implement the first Proxmox connector
 - [ ] Package Linux and Windows agents
 - [ ] Produce reproducible firmware and test the production update flow
 - [ ] Publish documented plugin contracts and example integrations
@@ -839,3 +867,13 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Verified HTTPS browser integration test infrastructure.
 - Administrator session lifecycle regression tests.
 - Live daemon authentication security regression tests.
+- Appliance-native monitoring persistence.
+- Monitoring database migration 013.
+- Independent health-check identities.
+- Health-check configuration and validation.
+- Outbound destination network policy validation.
+- Transactional monitoring configuration revisions.
+- Transactional execution result publication.
+- Bounded per-check execution history.
+- Effective health-state calculation.
+- Monitoring repository and validation regression tests.
