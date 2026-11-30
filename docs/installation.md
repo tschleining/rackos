@@ -1165,6 +1165,17 @@ as supported installation or deployment workflows:
 - Automatic agent credential renewal.
 - Production deployment support.
 - Dedicated RackOS hardware and firmware distribution.
+- Appliance-native TCP and HTTP/HTTPS health-check execution.
+- Scheduled appliance-native monitoring.
+- Health-check administration through the management API.
+- Health-check configuration and visualization through the web console.
+
+The appliance-native monitoring foundation is implemented,
+including configuration validation, persistence, destination
+policy validation, result storage, and health-state calculation.
+
+Operational health-check execution, scheduling, and management
+interfaces remain under development.
 
 Features, protocols, configuration options, and
 database schemas may change during pre-alpha
@@ -1189,6 +1200,7 @@ about RackOS architecture, operation, and security:
 - [Performance Storage](performance-storage.md)
 - [Performance Retention](performance-retention.md)
 - [Local CI Validation](local-ci.md)
+- [Appliance-Native Monitoring](appliance-monitoring.md)
 
 ## Reporting Issues
 
