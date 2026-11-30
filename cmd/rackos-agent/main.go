@@ -115,6 +115,15 @@ func run(
 		return runMetrics(ctx, args[1:], stdout)
 	}
 
+	if command == "enroll-discard" {
+		return runEnrollmentDiscard(
+			ctx,
+			args[1:],
+			stdout,
+			logger,
+		)
+	}
+
 	if command != "enroll" && command != "run" {
 		return errors.New(
 			"unknown command; run rackos-agent help",
@@ -301,6 +310,7 @@ Usage:
   rackos-agent metrics
   rackos-agent enroll --address HOST:PORT --ca FILE [--state-dir DIR]
   rackos-agent enroll --resume [--state-dir DIR]
+  rackos-agent enroll-discard --confirm REQUEST_ID [--state-dir DIR]
   rackos-agent run [--state-dir DIR] [--address HOST:PORT] [--debug]
 
 The inventory and metrics commands collect local system
@@ -314,6 +324,11 @@ Enrollment state is securely persisted before submission.
 If enrollment is interrupted, use enroll --resume.
 Resuming uses the original stored appliance address,
 trusted CA, request identity, and credentials.
+
+The enroll-discard command removes local pending enrollment
+state only after verifying that the appliance reports the
+request as rejected or expired. Exact request ID confirmation
+is required. Completed agent identities are never removed.
 
 The run command requires completed enrollment state.
 

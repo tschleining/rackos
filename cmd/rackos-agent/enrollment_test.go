@@ -235,7 +235,7 @@ func TestCLIEnrollmentApprovalLifecycle(t *testing.T) {
 
 	var delays []time.Duration
 
-	completed, err := executeEnrollment(
+	completed, err := executeTestEnrollment(t,
 		context.Background(),
 		connection,
 		pending,
@@ -353,7 +353,7 @@ func TestCLIEnrollmentResume(t *testing.T) {
 				existing = &value
 			}
 
-			completed, err := executeEnrollment(
+			completed, err := executeTestEnrollment(t,
 				context.Background(),
 				connection,
 				pending,
@@ -426,7 +426,7 @@ func TestCLIEnrollmentTerminalStates(t *testing.T) {
 				},
 			}
 
-			_, err := executeEnrollment(
+			_, err := executeTestEnrollment(t,
 				context.Background(),
 				connection,
 				pending,
@@ -512,7 +512,7 @@ func TestCLIEnrollmentStatusConsistency(t *testing.T) {
 				},
 			}
 
-			_, err := executeEnrollment(
+			_, err := executeTestEnrollment(t,
 				context.Background(),
 				connection,
 				pending,
@@ -557,7 +557,7 @@ func TestCLIEnrollmentRejectConflictingCompletedState(t *testing.T) {
 		},
 	}
 
-	_, err := executeEnrollment(
+	_, err := executeTestEnrollment(t,
 		context.Background(),
 		connection,
 		pending,
@@ -717,7 +717,7 @@ func TestCLIEnrollmentPollingCancellation(t *testing.T) {
 		},
 	}
 
-	_, err := executeEnrollment(
+	_, err := executeTestEnrollment(t,
 		ctx,
 		connection,
 		pending,

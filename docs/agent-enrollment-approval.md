@@ -620,7 +620,7 @@ Rejected and completed requests remain terminal regardless of their original exp
 
 Effective-state filtering occurs before pagination.
 
-Administrative queries are read-only and must not modify enrollment state, extend deadlines, activate credentials, or generate decision audit events.
+Administrative queries may advance the persistent enrollment clock watermark. They must not change stored enrollment decisions, extend deadlines, activate credentials, register devices, or generate decision audit events.
 
 Completed enrollment identities remain available as historical information even if the associated registered device has subsequently been removed.
 
@@ -937,3 +937,158 @@ Test agent processes are terminated during test cleanup.
 Disposable appliance data, invitations, agent state, and browser certificate trust are removed by the HTTPS browser test runner.
 
 No production authentication bypasses or test-specific management endpoints are introduced.
+
+
+## Agent Enrollment Recovery and Local State Security
+
+### Private State Storage
+
+Agent enrollment state is supported on Linux and macOS.
+
+The agent maintains the following files within its
+private state directory:
+
+| File | Purpose |
+| --- | --- |
+| pending-enrollment.json | Original enrollment request and recovery credentials |
+| enrollment-binding.json | Persistent appliance identity and enrollment deadline |
+| agent.json | Completed device identity and monitoring credential |
+| .enrollment.lock | Exclusive enrollment operation lock |
+
+Pending enrollment and identity binding files require
+0600 permissions.
+
+The completed identity file must be private and regular.
+Read-only private completed state files remain supported.
+
+Credential-bearing state files are limited to 256 KiB.
+The enrollment identity binding is limited to 4 KiB.
+
+State readers reject symbolic links, nonregular files,
+insecure permissions, and oversized documents.
+
+Enrollment operations use an exclusive operating-system
+file lock. The lock file remains present after release.
+
+### Persistent Appliance Identity Binding
+
+The first validated enrollment response establishes an
+immutable local binding containing the enrollment request
+identity, appliance installation identity, and expiration
+timestamp.
+
+The binding contains no invitation, pending enrollment,
+or monitoring credentials.
+
+The binding must be durably published before the agent
+continues polling or attempts enrollment completion.
+
+Subsequent enrollment responses must match the saved
+installation identity and expiration deadline.
+
+An unauthenticated status response must not trigger
+invitation resubmission when a binding already exists.
+
+Pending enrollments created before identity binding was
+introduced may establish a binding during authenticated
+recovery.
+
+Identity binding supplements TLS certificate verification.
+It does not replace appliance authentication.
+
+### Interrupted Enrollment
+
+An interrupted enrollment can be resumed using:
+
+    rackos-agent enroll --resume --state-dir DIR
+
+Resumption uses the original appliance address, trusted CA,
+request identity, credentials, and saved identity binding.
+
+The agent must not create replacement enrollment identities
+or credentials during resumption.
+
+Cancellation while waiting for invitation input releases
+the enrollment operation without publishing incomplete
+pending state.
+
+If cancellation occurs during atomic state publication,
+valid pending state may remain available for resumption.
+
+### Terminal Enrollment Recovery
+
+A rejected or expired enrollment may be discarded using:
+
+    rackos-agent enroll-discard \
+      --confirm REQUEST_ID \
+      --state-dir DIR
+
+The confirmation value must match the full pending
+enrollment request identity.
+
+The command authenticates to the original appliance and
+verifies that the request is rejected or expired.
+
+The command must not discard pending, approved, completed,
+unknown, or unauthenticated enrollment requests.
+
+An unavailable appliance or conflicting enrollment identity
+prevents terminal cleanup.
+
+The command does not support forced or offline discard.
+
+Completed agent state must never be removed by terminal
+enrollment recovery.
+
+Discard removes local recovery information only. Appliance
+enrollment history and administrator audit events remain
+unchanged.
+
+A new invitation is required to begin a fresh enrollment
+after terminal cleanup.
+
+### Crash Recovery and Temporary Files
+
+Pending credentials and identity binding remain available
+until completed agent state has been durably published.
+
+Pending state is removed before its associated identity
+binding.
+
+The agent reconciles recognized temporary enrollment files
+under the exclusive enrollment lock.
+
+Potentially recoverable credential artifacts are preserved
+when automatic cleanup cannot establish that removal is safe.
+
+Unrelated files and authoritative enrollment state are
+never removed by automatic artifact cleanup.
+
+Local recovery assumes a private, trusted state directory
+and cooperating processes that respect the enrollment lock.
+
+File removal does not guarantee secure erasure from storage
+media, filesystem snapshots, or backups.
+
+### Integrated Recovery Validation
+
+The real-agent enrollment browser suite verifies operating
+system signal handling while invitation input is blocked
+and while an agent awaits administrator approval.
+
+An interrupted request is approved through the production
+management console and resumed using its original local
+recovery state.
+
+The suite verifies that the real terminal discard command
+refuses pending enrollment and removes local recovery state
+after rejection.
+
+Successful finalization removes both pending state and its
+identity binding.
+
+Administrative enrollment history remains available after
+local terminal cleanup.
+
+The suite continues to require exactly one registered
+device across one approved and one rejected enrollment.

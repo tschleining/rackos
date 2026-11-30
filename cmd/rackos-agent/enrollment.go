@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	rackosv1 "github.com/tschleining/rackos/api/proto/rackos/v1"
@@ -91,6 +90,14 @@ func enroll(
 		_ = release()
 	}()
 
+	// Reconcile artifacts from an interrupted
+	// publication or recovery-file removal.
+	if err := state.CleanupEnrollmentArtifacts(
+		stateDir,
+	); err != nil {
+		return err
+	}
+
 	var pending state.PendingState
 
 	var existing *state.State
@@ -165,6 +172,7 @@ func enroll(
 
 	completed, err := executeEnrollment(
 		ctx,
+		stateDir,
 		connection,
 		pending,
 		resume,
@@ -231,6 +239,25 @@ func createPendingEnrollment(
 		)
 	}
 
+	_, err = os.Lstat(
+		filepath.Join(
+			dir,
+			state.EnrollmentBindingFilename,
+		),
+	)
+
+	switch {
+	case err == nil:
+		return state.PendingState{},
+			state.ErrEnrollmentBindingConflict
+
+	case errors.Is(err, os.ErrNotExist):
+		// No previous binding remains.
+
+	default:
+		return state.PendingState{}, err
+	}
+
 	caPEM, err := readEnrollmentCA(caPath)
 	if err != nil {
 		return state.PendingState{}, err
@@ -240,32 +267,13 @@ func createPendingEnrollment(
 		"Reading enrollment token from standard input",
 	)
 
-	data, err := io.ReadAll(
-		io.LimitReader(stdin, 257),
+	token, err := readEnrollmentInvitation(
+		ctx,
+		stdin,
 	)
 
 	if err != nil {
-		return state.PendingState{}, errors.New(
-			"read enrollment token",
-		)
-	}
-
-	if len(data) > 256 {
-		return state.PendingState{}, errors.New(
-			"enrollment token is too long",
-		)
-	}
-
-	if err := ctx.Err(); err != nil {
 		return state.PendingState{}, err
-	}
-
-	token := strings.TrimSpace(string(data))
-
-	if !strings.HasPrefix(token, "rackos_enroll_") {
-		return state.PendingState{}, errors.New(
-			"invalid enrollment token format",
-		)
 	}
 
 	info, err := client.LocalDeviceInfo(version)
@@ -286,6 +294,12 @@ func createPendingEnrollment(
 	)
 
 	if err != nil {
+		return state.PendingState{}, err
+	}
+
+	// Do not begin state publication if enrollment
+	// was canceled while collecting local metadata.
+	if err := ctx.Err(); err != nil {
 		return state.PendingState{}, err
 	}
 
@@ -341,6 +355,7 @@ func readEnrollmentCA(path string) ([]byte, error) {
 // successive status responses.
 func executeEnrollment(
 	ctx context.Context,
+	stateDir string,
 	connection enrollmentRPCClient,
 	pending state.PendingState,
 	resume bool,
@@ -348,8 +363,36 @@ func executeEnrollment(
 	logger *slog.Logger,
 	wait enrollmentWaitFunc,
 ) (state.State, error) {
+	binding, err := state.LoadEnrollmentBinding(
+		stateDir,
+		pending.RequestID,
+	)
+
+	hasBinding := err == nil
+
+	switch {
+	case hasBinding:
+		if !resume {
+			return state.State{},
+				state.ErrEnrollmentBindingConflict
+		}
+
+		if existing != nil &&
+			existing.InstallationID != binding.InstallationID {
+			return state.State{},
+				state.ErrCompletedStateConflict
+		}
+
+	case errors.Is(err, os.ErrNotExist):
+		// Legacy or not-yet-submitted pending enrollment.
+
+	default:
+		// Never contact the appliance using a
+		// corrupt or conflicting local binding.
+		return state.State{}, err
+	}
+
 	var response *rackosv1.EnrollmentStatusResponse
-	var err error
 
 	if resume {
 		// Recover an already submitted request without
@@ -363,6 +406,7 @@ func executeEnrollment(
 		)
 
 		if status.Code(err) == codes.Unauthenticated &&
+			!hasBinding &&
 			existing == nil &&
 			ctx.Err() == nil {
 			// The initial submission may not have
@@ -394,21 +438,47 @@ func executeEnrollment(
 		)
 	}
 
-	if response == nil ||
-		response.GetExpiresAt() == nil {
-		return state.State{}, status.Error(
-			codes.DataLoss,
-			"missing enrollment response",
+	observed, err := bindingFromStatus(
+		pending,
+		response,
+	)
+
+	if err != nil {
+		return state.State{}, err
+	}
+
+	if hasBinding && observed != binding {
+		return state.State{},
+			errEnrollmentIdentityChanged
+	}
+
+	// An interrupted completed identity must still
+	// agree with the appliance's recorded state.
+	if existing != nil &&
+		(observed.InstallationID != existing.InstallationID ||
+			response.GetState() !=
+				rackosv1.EnrollmentState_ENROLLMENT_STATE_COMPLETED) {
+		return state.State{},
+			state.ErrCompletedStateConflict
+	}
+
+	// No polling or completion may proceed until
+	// the first accepted identity has been persisted.
+	//
+	// Identical binding publication also retries
+	// directory synchronization during recovery.
+	if err := state.SaveEnrollmentBinding(
+		stateDir,
+		observed,
+	); err != nil {
+		return state.State{}, fmt.Errorf(
+			"persist enrollment identity binding: %w",
+			err,
 		)
 	}
 
-	installationID := response.GetInstallationId()
-	expiresAt := response.GetExpiresAt().AsTime()
-
-	if existing != nil &&
-		installationID != existing.InstallationID {
-		return state.State{}, state.ErrCompletedStateConflict
-	}
+	binding = observed
+	installationID := binding.InstallationID
 
 	waitingLogged := false
 
@@ -417,17 +487,16 @@ func executeEnrollment(
 			return state.State{}, err
 		}
 
-		if response == nil ||
-			response.GetExpiresAt() == nil {
-			return state.State{}, status.Error(
-				codes.DataLoss,
-				"missing enrollment status",
-			)
+		observed, err := bindingFromStatus(
+			pending,
+			response,
+		)
+
+		if err != nil {
+			return state.State{}, err
 		}
 
-		if response.GetRequestId() != pending.RequestID ||
-			response.GetInstallationId() != installationID ||
-			!response.GetExpiresAt().AsTime().Equal(expiresAt) {
+		if observed != binding {
 			return state.State{},
 				errEnrollmentIdentityChanged
 		}
@@ -687,6 +756,12 @@ func loadMonitoringState(
 	defer func() {
 		_ = release()
 	}()
+
+	if err := state.CleanupEnrollmentArtifacts(
+		dir,
+	); err != nil {
+		return state.State{}, err
+	}
 
 	exists, err := pendingEnrollmentExists(dir)
 

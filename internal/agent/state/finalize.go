@@ -65,6 +65,29 @@ func FinalizePending(
 		return ErrPendingStateMismatch
 	}
 
+	// A persisted binding must agree with the
+	// appliance identity being finalized.
+	binding, bindingErr := LoadEnrollmentBinding(
+		dir,
+		expected.RequestID,
+	)
+
+	hasBinding := bindingErr == nil
+
+	switch {
+	case hasBinding:
+		if binding.InstallationID != completed.InstallationID {
+			return ErrEnrollmentBindingConflict
+		}
+
+	case errors.Is(bindingErr, os.ErrNotExist):
+		// Compatibility with enrollments created
+		// before identity binding was introduced.
+
+	default:
+		return bindingErr
+	}
+
 	// Save already provides atomic publication
 	// without replacing an existing agent identity.
 	err = Save(dir, completed)
@@ -129,6 +152,34 @@ func FinalizePending(
 			"synchronize pending enrollment removal: %w",
 			err,
 		)
+	}
+
+	// Remove the binding only after completed state
+	// is durable and pending removal is synchronized.
+	//
+	// An interruption before this point must not
+	// discard identity verification during recovery.
+	if hasBinding {
+		err := os.Remove(
+			filepath.Join(
+				dir,
+				EnrollmentBindingFilename,
+			),
+		)
+
+		if err != nil {
+			return fmt.Errorf(
+				"remove completed enrollment binding: %w",
+				err,
+			)
+		}
+
+		if err := syncEnrollmentDirectory(dir); err != nil {
+			return fmt.Errorf(
+				"synchronize enrollment binding removal: %w",
+				err,
+			)
+		}
 	}
 
 	return nil
