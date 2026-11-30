@@ -26,6 +26,25 @@ other roadmap features are subject to change.
 
 RackOS is being designed for home lab enthusiasts who want an independent, purpose built monitoring appliance rather than another dashboard hosted on the systems they're trying to monitor. The intended flagship hardware, RackOS One, is a 1U touchscreen appliance for 10-inch mini racks. RackOS software is planned to remain freely available, with hardware sales supporting development.
 
+### Getting Started
+
+RackOS is currently available as a source-based installation
+for early adopters and developers.
+
+The installation guide covers:
+
+- System requirements and dependencies.
+- Building the RackOS appliance and integrated web console.
+- Initializing an administrator account.
+- Configuring trusted HTTPS access.
+- Enrolling local and remote monitoring agents.
+- Starting infrastructure monitoring.
+
+**[Installation Guide](docs/installation.md)**
+
+RackOS is pre-alpha software and is not yet recommended
+for production deployments.
+
 
 ### Project goals
 - Independent monitoring: Core health checks run on the appliance, even when monitored hypervisors or services fail. The appliance itself still requires power and network connectivity to perform remote checks.
