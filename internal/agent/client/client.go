@@ -101,29 +101,6 @@ func LocalDeviceInfo(version string) (*rackosv1.DeviceInfo, error) {
 	}, nil
 }
 
-func (c *Client) Enroll(
-	ctx context.Context,
-	token string,
-	version string,
-) (*rackosv1.EnrollResponse, error) {
-	info, err := LocalDeviceInfo(version)
-	if err != nil {
-		return nil, err
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-
-	ctx = withToken(ctx, token)
-
-	return c.service.Enroll(
-		ctx,
-		&rackosv1.EnrollRequest{
-			Device: info,
-		},
-	)
-}
-
 func (c *Client) Heartbeat(
 	ctx context.Context,
 	deviceID string,

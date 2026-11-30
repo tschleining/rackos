@@ -20,17 +20,44 @@ if (
   );
 }
 
+const suite = process.env.RACKOS_E2E_SUITE;
+
+if (
+  suite !== "management" &&
+  suite !== "enrollment"
+) {
+  throw new Error(
+    "RACKOS_E2E_SUITE must be management or enrollment",
+  );
+}
+
+const enrollmentSuite =
+  suite === "enrollment";
+
 export default defineConfig({
   testDir: "./e2e",
 
-  outputDir:
-    "./test-results/integrated",
+  testMatch: enrollmentSuite
+    ? "**/enrollment.spec.ts"
+    : "**/*.spec.ts",
+
+  testIgnore: enrollmentSuite
+    ? []
+    : ["**/enrollment.spec.ts"],
+
+  outputDir: enrollmentSuite
+    ? "./test-results/enrollment"
+    : "./test-results/integrated",
 
   fullyParallel: false,
   workers: 1,
+
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  timeout: 30_000,
+
+  timeout: enrollmentSuite
+    ? 90_000
+    : 30_000,
 
   expect: {
     timeout: 10_000,
@@ -39,16 +66,11 @@ export default defineConfig({
   reporter: "list",
 
   use: {
-    baseURL:
-      "https://127.0.0.1:18780",
+    baseURL: "https://127.0.0.1:18780",
 
     ignoreHTTPSErrors: false,
-
     serviceWorkers: "block",
 
-    // Real session cookies and synthetic
-    // credentials must not be retained in
-    // persistent browser diagnostic artifacts.
     trace: "off",
     screenshot: "off",
     video: "off",

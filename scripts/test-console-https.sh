@@ -10,6 +10,34 @@ cd "$ROOT_DIR"
 
 BINARY="$ROOT_DIR/bin/rackosd-web"
 
+# A complete browser validation runs two independent
+# appliance installations sequentially.
+#
+# Explicit suite selection allows focused validation
+# without running the unrelated browser tests.
+if [ -z "${RACKOS_E2E_SUITE:-}" ] && [ "$#" -eq 0 ]; then
+    RACKOS_E2E_SUITE=management \
+        "$ROOT_DIR/scripts/test-console-https.sh"
+
+    RACKOS_E2E_SUITE=enrollment \
+        "$ROOT_DIR/scripts/test-console-https.sh"
+
+    exit 0
+fi
+
+RACKOS_E2E_SUITE="${RACKOS_E2E_SUITE:-management}"
+
+case "$RACKOS_E2E_SUITE" in
+    management|enrollment)
+        ;;
+    *)
+        echo "Invalid RackOS browser test suite." >&2
+        exit 1
+        ;;
+esac
+
+export RACKOS_E2E_SUITE
+
 if [ "$(uname -s)" != "Linux" ]; then
     echo "Isolated HTTPS browser tests currently require Linux." >&2
     exit 1
@@ -49,6 +77,7 @@ BROWSER_HOME="$TEST_ROOT/browser-home"
 CREDENTIALS_PATH="$TEST_ROOT/credentials.json"
 
 CA_PATH="$APPLIANCE_DIR/management-pki/ca.crt"
+AGENT_CA_PATH="$APPLIANCE_DIR/pki/ca.crt"
 
 BASE_URL="https://127.0.0.1:18780"
 
@@ -70,6 +99,7 @@ trap 'exit 143' TERM
 mkdir -p "$BROWSER_HOME"
 
 echo "Initializing isolated browser-test appliance"
+echo "Browser test suite: $RACKOS_E2E_SUITE"
 
 RACKOS_E2E_FIXTURE_ROOT="$TEST_ROOT" \
 go test \
@@ -80,6 +110,40 @@ go test \
 if [ ! -s "$CREDENTIALS_PATH" ]; then
     echo "Administrator fixture credentials were not created." >&2
     exit 1
+fi
+
+if [ "$RACKOS_E2E_SUITE" = "enrollment" ]; then
+    echo "Building enrollment browser-test CLI executables"
+
+    go build \
+        -trimpath \
+        -o "$TEST_ROOT/rackos-agent" \
+        ./cmd/rackos-agent
+
+    go build \
+        -trimpath \
+        -o "$TEST_ROOT/rackosctl" \
+        ./cmd/rackosctl
+
+    echo "Creating isolated enrollment invitations"
+
+    # Invitation credentials are written directly
+    # to private files. Never print their contents.
+    "$TEST_ROOT/rackosctl" enrollment create \
+        --data-dir "$APPLIANCE_DIR" \
+        --ttl 15m \
+        > "$TEST_ROOT/approve.invitation"
+
+    "$TEST_ROOT/rackosctl" enrollment create \
+        --data-dir "$APPLIANCE_DIR" \
+        --ttl 15m \
+        > "$TEST_ROOT/reject.invitation"
+
+    if [ ! -s "$TEST_ROOT/approve.invitation" ] || \
+       [ ! -s "$TEST_ROOT/reject.invitation" ]; then
+        echo "Enrollment invitations were not created." >&2
+        exit 1
+    fi
 fi
 
 echo "Starting authenticated RackOS HTTPS browser-test appliance"
@@ -125,6 +189,12 @@ done
 
 if [ "$READY" != "true" ]; then
     echo "Verified HTTPS readiness check failed." >&2
+    exit 1
+fi
+
+if [ "$RACKOS_E2E_SUITE" = "enrollment" ] && \
+   [ ! -s "$AGENT_CA_PATH" ]; then
+    echo "Agent certificate authority is unavailable." >&2
     exit 1
 fi
 

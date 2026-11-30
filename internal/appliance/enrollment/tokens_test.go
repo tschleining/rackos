@@ -35,17 +35,27 @@ func consumeToken(
 	db *sql.DB,
 	token string,
 ) error {
-	tx, err := db.BeginTx(ctx, nil)
+	hash, err := tokenHash(token)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
 
-	if err := Consume(ctx, tx, token); err != nil {
-		return err
-	}
+	_, err = withEnrollmentClock(
+		ctx,
+		db,
+		time.Now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (struct{}, error) {
+			return struct{}{}, consumeInvitationAt(
+				ctx, tx, hash, clock,
+			)
+		},
+	)
 
-	return tx.Commit()
+	return err
 }
 
 func TestIssue(t *testing.T) {
@@ -227,11 +237,25 @@ func TestConsumptionRollback(t *testing.T) {
 	}
 	defer tx.Rollback()
 
-	if err := Consume(ctx, tx, issued.Token); err != nil {
+	clock, err := observeEnrollmentClock(
+		ctx, tx, time.Now,
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Simulate a failed device registration.
+	hash, err := tokenHash(issued.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := consumeInvitationAt(
+		ctx, tx, hash, clock,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a failed pending enrollment insertion.
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}

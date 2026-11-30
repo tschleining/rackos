@@ -37,6 +37,14 @@ import {
 } from "./pages/InventoryPage";
 
 import {
+  EnrollmentsPage,
+} from "./pages/EnrollmentsPage";
+
+import {
+  EnrollmentDetailPage,
+} from "./pages/EnrollmentDetailPage";
+
+import {
   SystemPage,
 } from "./pages/SystemPage";
 
@@ -98,6 +106,16 @@ export default function App() {
             }
           />
         </Route>
+
+        <Route
+          path="enrollments"
+          element={<EnrollmentsPage />}
+        />
+
+        <Route
+          path="enrollments/:enrollmentId"
+          element={<EnrollmentDetailPage />}
+        />
 
         <Route
           path="system"

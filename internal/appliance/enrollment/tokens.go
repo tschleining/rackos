@@ -70,59 +70,79 @@ func Issue(
 	id := hex.EncodeToString(identifier[:])
 	hash := sha256.Sum256([]byte(token))
 
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	expires := now.Add(ttl).Truncate(time.Millisecond)
-
-	_, err := db.ExecContext(
+	return withEnrollmentClock(
 		ctx,
-		`INSERT INTO enrollment_tokens (
-			id, token_hash, created_at, expires_at
-		) VALUES (?, ?, ?, ?)`,
-		id,
-		hash[:],
-		now.UnixMilli(),
-		expires.UnixMilli(),
+		db,
+		time.Now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (IssuedToken, error) {
+			if clock.rolledBack() {
+				return IssuedToken{}, ErrInvalidEnrollmentClock
+			}
+
+			now := clock.wallTime()
+			expires := now.Add(ttl).Truncate(time.Millisecond)
+
+			_, err := tx.ExecContext(
+				ctx,
+				`INSERT INTO enrollment_tokens (
+				id, token_hash, created_at, expires_at
+			) VALUES (?, ?, ?, ?)`,
+				id,
+				hash[:],
+				now.UnixMilli(),
+				expires.UnixMilli(),
+			)
+
+			if err != nil {
+				return IssuedToken{}, fmt.Errorf(
+					"store enrollment token: %w", err,
+				)
+			}
+
+			return IssuedToken{
+				ID:        id,
+				Token:     token,
+				CreatedAt: now,
+				ExpiresAt: expires,
+			}, nil
+		},
 	)
 
-	if err != nil {
-		return IssuedToken{}, fmt.Errorf(
-			"store enrollment token: %w", err,
-		)
-	}
-
-	return IssuedToken{
-		ID:        id,
-		Token:     token,
-		CreatedAt: now,
-		ExpiresAt: expires,
-	}, nil
 }
 
-// Consume marks a token as used inside the caller's
-// transaction. The caller must commit only after
-// device registration and credential creation succeed.
-func Consume(
+// consumeInvitationAt consumes an invitation inside an
+// enrollment clock transaction.
+//
+// The caller must atomically create the pending enrollment.
+// Identical submission retries are handled by Submit.
+func consumeInvitationAt(
 	ctx context.Context,
 	tx *sql.Tx,
-	token string,
+	hash [32]byte,
+	clock clockObservation,
 ) error {
-	hash, err := tokenHash(token)
-	if err != nil {
-		return err
+	if clock.rolledBack() {
+		return ErrInvalidToken
 	}
 
-	now := time.Now().UnixMilli()
+	now := clock.wallMillis
 
 	result, err := tx.ExecContext(
 		ctx,
 		`UPDATE enrollment_tokens
 		 SET used_at = ?
 		 WHERE token_hash = ?
+		   AND created_at <= ?
 		   AND expires_at > ?
 		   AND used_at IS NULL
 		   AND revoked_at IS NULL`,
 		now,
 		hash[:],
+		now,
 		now,
 	)
 
@@ -149,37 +169,56 @@ func Revoke(
 	db *sql.DB,
 	id string,
 ) error {
-	now := time.Now().UnixMilli()
-
-	result, err := db.ExecContext(
+	_, err := withEnrollmentClock(
 		ctx,
-		`UPDATE enrollment_tokens
-		 SET revoked_at = ?
-		 WHERE id = ?
-		   AND expires_at > ?
-		   AND used_at IS NULL
-		   AND revoked_at IS NULL`,
-		now,
-		id,
-		now,
+		db,
+		time.Now,
+		func(
+			ctx context.Context,
+			tx *sql.Tx,
+			clock clockObservation,
+		) (struct{}, error) {
+			if clock.rolledBack() {
+				return struct{}{}, ErrInvalidEnrollmentClock
+			}
+
+			now := clock.wallMillis
+
+			result, err := tx.ExecContext(
+				ctx,
+				`UPDATE enrollment_tokens
+				 SET revoked_at = ?
+				 WHERE id = ?
+				   AND created_at <= ?
+				   AND expires_at > ?
+				   AND used_at IS NULL
+				   AND revoked_at IS NULL`,
+				now,
+				id,
+				now,
+				now,
+			)
+
+			if err != nil {
+				return struct{}{}, fmt.Errorf(
+					"revoke enrollment token: %w", err,
+				)
+			}
+
+			affected, err := result.RowsAffected()
+			if err != nil {
+				return struct{}{}, err
+			}
+
+			if affected != 1 {
+				return struct{}{}, ErrNotRevocable
+			}
+
+			return struct{}{}, nil
+		},
 	)
 
-	if err != nil {
-		return fmt.Errorf(
-			"revoke enrollment token: %w", err,
-		)
-	}
-
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if affected != 1 {
-		return ErrNotRevocable
-	}
-
-	return nil
+	return err
 }
 
 func tokenHash(token string) ([32]byte, error) {

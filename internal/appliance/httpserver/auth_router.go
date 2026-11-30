@@ -25,6 +25,32 @@ func NewAuthenticatedManagementHandlerWithAuth(
 	administrators AdministratorAuthenticationReader,
 	sessions AdministratorSessionStore,
 ) http.Handler {
+	return NewAuthenticatedManagementHandlerWithEnrollment(
+		version,
+		check,
+		deviceRepository,
+		performanceRepository,
+		inventoryRepository,
+		administrators,
+		sessions,
+		nil,
+	)
+}
+
+// NewAuthenticatedManagementHandlerWithEnrollment
+// extends the authenticated management router with
+// optional administrative enrollment queries.
+func NewAuthenticatedManagementHandlerWithEnrollment(
+	version string,
+	check ReadinessCheck,
+	deviceRepository DeviceReader,
+	performanceRepository PerformanceReader,
+	inventoryRepository InventoryReader,
+	administrators AdministratorAuthenticationReader,
+	sessions AdministratorSessionStore,
+	enrollmentRepository EnrollmentReader,
+) http.Handler {
+
 	api := &authAPIHandler{
 		administrators: administrators,
 		sessions:       sessions,
@@ -39,6 +65,20 @@ func NewAuthenticatedManagementHandlerWithAuth(
 		performanceRepository,
 		inventoryRepository,
 	)
+
+	if enrollmentRepository != nil {
+		mux := http.NewServeMux()
+
+		registerEnrollmentRoutes(
+			mux,
+			enrollmentRepository,
+		)
+
+		// Preserve all existing management routes.
+		mux.Handle("/", management)
+
+		management = mux
+	}
 
 	protectedManagement := protectManagementAuthentication(
 		sessions,

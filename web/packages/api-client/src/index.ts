@@ -5,6 +5,7 @@ export type * from "./devices";
 export type * from "./inventory";
 export type * from "./performance";
 export type * from "./authentication";
+export type * from "./enrollment";
 
 export {
   APIError,
@@ -28,3 +29,7 @@ export type {
 export {
   isDeviceID,
 } from "./validation";
+
+export {
+  isEnrollmentID,
+} from "./enrollment-validation";
