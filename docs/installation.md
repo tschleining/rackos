@@ -1165,17 +1165,30 @@ as supported installation or deployment workflows:
 - Automatic agent credential renewal.
 - Production deployment support.
 - Dedicated RackOS hardware and firmware distribution.
-- Appliance-native TCP and HTTP/HTTPS health-check execution.
-- Scheduled appliance-native monitoring.
+- Operational appliance-native monitoring through the appliance daemon.
 - Health-check administration through the management API.
 - Health-check configuration and visualization through the web console.
 
-The appliance-native monitoring foundation is implemented,
-including configuration validation, persistence, destination
-policy validation, result storage, and health-state calculation.
 
-Operational health-check execution, scheduling, and management
-interfaces remain under development.
+The appliance-native monitoring foundation, TCP,
+HTTP, and verified HTTPS executors, and bounded
+monitoring scheduler are implemented.
+
+These components include configuration validation,
+destination authorization, network execution,
+configuration reconciliation, concurrent scheduling,
+transactional result publication, and effective
+health-state calculation.
+
+Appliance lifecycle integration and health-check
+management interfaces remain under development.
+
+The monitoring scheduler is not yet automatically
+started by the appliance daemon.
+
+Appliance-native health checks are therefore not yet
+available as a supported installation or configuration
+workflow.
 
 Features, protocols, configuration options, and
 database schemas may change during pre-alpha

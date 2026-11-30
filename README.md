@@ -99,7 +99,7 @@ internal/
     httpserver/         # Authenticated management API and frontend serving
     identity/           # Appliance identity
     inventory/          # Hardware inventory validation and persistence
-    monitoring/         # Native health-check configuration, validation, persistence and health states
+    monitoring/         # Native health checks, network policy, executors, scheduling and persistence
     performance/        # Historical performance storage and queries
     pki/                # PKI and certificate rotation
     retention/          # Retention policy and background cleanup
@@ -245,8 +245,9 @@ Development roadmap
 - [x] Display connected agents and basic host metrics in the web console
 - [ ] Create the touch-optimized 1U panel interface
 - [x] Establish the appliance-native monitoring foundation
-- [ ] Implement TCP and HTTP/HTTPS health-check execution
-- [ ] Implement the appliance-native monitoring scheduler
+- [x] Implement TCP and HTTP/HTTPS health-check execution
+- [x] Implement the appliance-native monitoring scheduler
+- [ ] Integrate native monitoring with the appliance lifecycle
 - [ ] Integrate native monitoring with the management API
 - [ ] Integrate native monitoring with the web console
 - [ ] Implement the first Proxmox connector
@@ -877,3 +878,17 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Bounded per-check execution history.
 - Effective health-state calculation.
 - Monitoring repository and validation regression tests.
+- Protected outbound monitoring connections.
+- TCP connectivity health-check execution.
+- HTTP response status health-check execution.
+- Verified HTTPS health-check execution.
+- Redirect and environment proxy isolation.
+- Bounded HTTP response handling.
+- Monotonic monitoring scheduling.
+- Bounded concurrent monitoring execution.
+- Per-check execution isolation.
+- Configuration revision reconciliation.
+- Automatic execution result publication.
+- Coordinated monitoring scheduler shutdown.
+- Scheduler restart isolation.
+- End-to-end monitoring integration tests.
