@@ -718,17 +718,25 @@ restart.
 Configuring destination networks does not automatically
 discover infrastructure or create health checks.
 
-Health-check administration through the management
-API and web console remains under development.
 
-Most installations should leave this environment
-variable unset until supported health-check
-configuration workflows are available.
+Native health checks can be created and administered
+through the authenticated monitoring management API.
 
-See [Appliance-Native Monitoring](appliance-monitoring.md)
-for the complete monitoring implementation and
-destination security contract.
+The API supports creating, updating, enabling, disabling,
+and deleting health checks and retrieving current status
+and execution history.
 
+New checks are disabled by default.
+
+Leave the destination network environment variable unset
+unless the appliance is explicitly authorized to monitor
+selected private IPv4 networks.
+
+Health-check configuration and visualization through the
+web console remain under development.
+
+See [Appliance-Native Monitoring Management API](monitoring-api.md)
+for authenticated configuration workflows.
 
 ### Performance Retention
 
@@ -1216,7 +1224,6 @@ as supported installation or deployment workflows:
 - Automatic agent credential renewal.
 - Production deployment support.
 - Dedicated RackOS hardware and firmware distribution.
-- Health-check administration through the management API.
 - Health-check configuration and visualization through the web console.
 
 
@@ -1240,13 +1247,16 @@ Outbound monitoring connections are denied by default
 unless private IPv4 destination networks are
 explicitly permitted through appliance configuration.
 
-Health-check management interfaces remain under
-development.
+Native health-check administration is available through
+the authenticated management API.
 
-Although the monitoring subsystem is operational
-within the appliance daemon, creating and administering
-native health checks is not yet available through
-a supported installation or management workflow.
+The appliance remains authoritative for configuration,
+execution scheduling, destination authorization,
+execution history, and health state.
+
+Browser-based native monitoring configuration and
+visualization remain under development.
+
 
 ## Additional Documentation
 
@@ -1260,6 +1270,7 @@ about RackOS architecture, operation, and security:
 - [Management Authentication](management-authentication.md)
 - [Administrator Sessions](administrator-sessions.md)
 - [Management API](management-api.md)
+- [Appliance-Native Monitoring Management API](monitoring-api.md)
 - [Web Management Console](web-console.md)
 - [Hardware Inventory](hardware-inventory.md)
 - [Inventory Storage](inventory-storage.md)

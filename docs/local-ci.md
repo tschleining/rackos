@@ -186,6 +186,19 @@ Frontend dependencies are installed from the committed npm lockfile using `npm c
 
 Go test result caching is disabled. Compilation artifacts may be reused, but regression tests execute again during each validation run.
 
+Race-enabled Go validation limits package-level
+concurrency to two packages.
+
+This reduces resource contention between expensive
+administrator password verification, persistent
+database integration, and appliance lifecycle tests.
+
+The same package concurrency limit is used by hosted
+GitHub Actions and local Docker validation.
+
+Race detection and integration test coverage remain
+enabled.
+
 Installed frontend dependencies, generated assets, compiled executables, and test databases are not persisted between containers.
 
 ## Uncached Validation

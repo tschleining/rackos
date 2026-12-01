@@ -1,17 +1,20 @@
 
 # Appliance-Native Monitoring Management API
 
-Status: Proposed implementation contract.
+Status: Implemented. Web console integration remains
+under development.
 
 The appliance-native monitoring subsystem is operational
 within the RackOS appliance daemon.
 
-The management endpoints described in this document
-are under development and are not yet available.
+Authenticated monitoring management endpoints provide
+configuration administration, current health information,
+and retained execution history.
 
-This document defines the initial authenticated
+This document defines the implemented authenticated
 management API contract for appliance-native health
 checks.
+
 
 ## Design Objectives
 
@@ -43,8 +46,8 @@ Existing management TLS, Host, Origin, Fetch Metadata,
 session authentication, and security header requirements
 remain applicable.
 
-Ordinary monitoring queries do not renew administrator
-session activity.
+Monitoring queries and administrative mutations do
+not renew administrator session activity.
 
 Management mutations require:
 
@@ -78,6 +81,30 @@ management security and authentication validation.
 
 Unsupported method responses include an appropriate
 Allow header.
+
+
+### Canonical Request Paths
+
+Monitoring paths must use their canonical literal
+representation.
+
+Percent-encoded path aliases, repeated separators,
+trailing separators, and dot segments are rejected
+rather than redirected.
+
+The appliance identifies noncanonical paths targeting
+the monitoring namespace before the HTTP router can
+normalize them.
+
+Management security and administrator authentication
+precede monitoring path validation.
+
+Authenticated requests using noncanonical monitoring
+paths return HTTP 400.
+
+Alternate path representations do not bypass
+authentication or authorize monitoring operations.
+
 
 ## Monitoring Identity
 
@@ -923,7 +950,7 @@ audit events must commit atomically.
 | 200 | Successful retrieval or mutation |
 | 201 | Monitoring check created |
 | 204 | Monitoring check deleted |
-| 400 | Invalid identity, query, cursor, or configuration |
+| 400 | Invalid path, identity, query, cursor, configuration, or mutation request |
 | 401 | Administrator authentication required |
 | 403 | Management security or CSRF violation |
 | 404 | Monitoring check not found |
@@ -932,10 +959,27 @@ audit events must commit atomically.
 | 413 | Request body exceeds the supported limit |
 | 415 | Unsupported request media type or content encoding |
 | 500 | Internal monitoring management failure |
+| 503 | Administrator authentication infrastructure unavailable |
 
-Repository, authorization infrastructure, audit,
-and unexpected transaction failures must not
-expose internal diagnostics.
+
+HTTP 503 indicates that administrator session validation
+could not be completed.
+
+Clients must not automatically interpret HTTP 503 as
+session expiration.
+
+Unexpected monitoring repository, mutation, transaction,
+or audit failures return HTTP 500.
+
+Internal diagnostics are not exposed.
+
+Following an uncertain mutation outcome, clients must
+retrieve the authoritative monitoring configuration
+before attempting another mutation.
+
+Canceling an HTTP request cannot undo a transaction
+that has already committed.
+
 
 ## Error Responses
 
