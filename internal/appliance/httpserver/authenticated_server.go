@@ -47,14 +47,10 @@ func NewAuthenticatedManagementServer(
 }
 
 // NewAuthenticatedManagementServerWithEnrollment
-// constructs the complete authenticated management
-// server with optional enrollment management routes.
+// constructs an authenticated management server with
+// optional enrollment management routes.
 //
-// Authentication and protected management routes
-// share the same persistent session repository.
-//
-// The caller configures TLS, attaches console assets,
-// and starts the loopback-only management listener.
+// Retained for existing callers and regression tests.
 func NewAuthenticatedManagementServerWithEnrollment(
 	addr string,
 	version string,
@@ -66,15 +62,8 @@ func NewAuthenticatedManagementServerWithEnrollment(
 	sessions *session.Repository,
 	enrollmentRepository EnrollmentReader,
 ) (*http.Server, error) {
-	if administrators == nil {
-		return nil, ErrAdministratorRepositoryRequired
-	}
-
-	if sessions == nil {
-		return nil, ErrSessionRepositoryRequired
-	}
-
-	handler := NewAuthenticatedManagementHandlerWithEnrollment(
+	return NewAuthenticatedManagementServerWithMonitoring(
+		addr,
 		version,
 		check,
 		deviceRepository,
@@ -83,6 +72,50 @@ func NewAuthenticatedManagementServerWithEnrollment(
 		administrators,
 		sessions,
 		enrollmentRepository,
+		nil,
+	)
+}
+
+// NewAuthenticatedManagementServerWithMonitoring
+// constructs the complete authenticated management
+// server with optional enrollment and native
+// monitoring management routes.
+//
+// Authentication and protected management routes
+// share the same persistent session repository.
+//
+// The caller configures TLS, attaches console assets,
+// and starts the loopback-only management listener.
+func NewAuthenticatedManagementServerWithMonitoring(
+	addr string,
+	version string,
+	check ReadinessCheck,
+	deviceRepository DeviceReader,
+	performanceRepository PerformanceReader,
+	inventoryRepository InventoryReader,
+	administrators *admin.Repository,
+	sessions *session.Repository,
+	enrollmentRepository EnrollmentReader,
+	monitoringRepository MonitoringReader,
+) (*http.Server, error) {
+	if administrators == nil {
+		return nil, ErrAdministratorRepositoryRequired
+	}
+
+	if sessions == nil {
+		return nil, ErrSessionRepositoryRequired
+	}
+
+	handler := NewAuthenticatedManagementHandlerWithMonitoring(
+		version,
+		check,
+		deviceRepository,
+		performanceRepository,
+		inventoryRepository,
+		administrators,
+		sessions,
+		enrollmentRepository,
+		monitoringRepository,
 	)
 
 	return newManagementServer(

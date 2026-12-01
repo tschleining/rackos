@@ -3,7 +3,14 @@
 The RackOS Management API provides an authenticated
 interface for retrieving appliance information, managed
 device status, hardware inventory, historical performance
-measurements, and enrollment information.
+measurements, enrollment information, and appliance-native
+monitoring configuration and execution results.
+
+Device, inventory, and performance operations are read-only.
+
+Enrollment approval and rejection and native monitoring
+configuration administration are supported administrative
+mutations.
 
 Device, inventory, and performance operations are read-only.
 Enrollment approval and rejection are supported administrative
@@ -29,8 +36,8 @@ Public health, readiness, and version endpoints do not require authentication.
 
 All other management endpoints require a valid administrator session, except the explicitly public POST login endpoint.
 
-Authentication and enrollment decision mutations require
-same-origin CSRF protection.
+Authentication, enrollment decision, and monitoring
+configuration mutations require same-origin CSRF protection.
 
 Remote management access is not supported. Do not expose the API through a reverse proxy or port forwarding.
 
@@ -40,18 +47,14 @@ See [Management Authentication](management-authentication.md) for the authentica
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| GET | `/healthz` | Appliance liveness |
-| GET | `/readyz` | Appliance readiness |
-| GET | `/api/v1/version` | Appliance version |
-| GET | `/api/v1/devices` | List registered devices |
-| GET | `/api/v1/devices/{id}` | Retrieve a device |
-| GET | `/api/v1/devices/summary` | Device status counts |
-| GET | `/api/v1/devices/{id}/performance/latest` | Latest performance snapshot |
-| GET | `/api/v1/devices/{id}/performance/history` | Paginated historical performance |
-| GET | `/api/v1/enrollments` | List enrollment requests |
-| GET | `/api/v1/enrollments/{id}` | Retrieve an enrollment request |
-| POST | `/api/v1/enrollments/{id}/approve` | Approve an eligible enrollment |
-| POST | `/api/v1/enrollments/{id}/reject` | Reject an eligible enrollment |
+| GET | `/api/v1/monitoring/checks` | List monitoring checks and current status |
+| POST | `/api/v1/monitoring/checks` | Create a disabled monitoring check |
+| GET | `/api/v1/monitoring/checks/{id}` | Retrieve a monitoring check |
+| PUT | `/api/v1/monitoring/checks/{id}` | Replace monitoring configuration |
+| DELETE | `/api/v1/monitoring/checks/{id}` | Delete a monitoring check and its history |
+| GET | `/api/v1/monitoring/checks/{id}/history` | Retrieve paginated execution history |
+| POST | `/api/v1/monitoring/checks/{id}/enable` | Enable a monitoring check |
+| POST | `/api/v1/monitoring/checks/{id}/disable` | Disable a monitoring check |
 
 GET routes also support HEAD through the standard
 Go HTTP router.
@@ -298,6 +301,21 @@ session activity.
 See [Agent Enrollment Approval](agent-enrollment-approval.md)
 for the enrollment state machine, clock semantics, audit
 behavior, agent recovery, and compatibility requirements.
+
+## Appliance-Native Monitoring
+
+The appliance-native monitoring scheduler operates
+as part of the RackOS appliance lifecycle.
+
+Authenticated monitoring management endpoints
+are under development.
+
+See [Appliance-Native Monitoring Management API](monitoring-api.md)
+for the proposed endpoint, response, authorization,
+configuration, and execution history contract.
+
+The proposed monitoring endpoints are not yet
+available through the management server.
 
 ## List Devices
 
@@ -966,14 +984,19 @@ are read-only.
 Administrator authentication endpoints modify only
 the associated authentication and session state.
 
-Enrollment approval and rejection are explicitly supported
+Enrollment approval and rejection and native monitoring
+configuration administration are explicitly supported
 administrative mutations.
 
-Enrollment decisions require transactional administrator
-authorization and corresponding audit recording.
+Enrollment decisions and monitoring configuration mutations
+require transactional administrator authorization and
+corresponding audit recording.
 
-Enrollment credential activation occurs separately through
-the authenticated agent gRPC service.
+Monitoring configuration administration does not grant
+additional outbound network permissions.
+
+The appliance revalidates monitoring mutation authorization
+before transaction commit.
 
 Device revocation and removal remain local CLI operations.
 

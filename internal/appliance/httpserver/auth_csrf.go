@@ -7,16 +7,24 @@ const (
 	authCSRFHeaderValue = "1"
 )
 
-// requireAuthMutationCSRF protects authentication
-// endpoints that modify administrator session state.
-//
-// This middleware supplements the existing local
-// management security middleware.
-//
-// The custom header is not an authentication token.
-// It must be combined with strict origin validation
-// and a restrictive cross-origin access policy.
+// requireAuthMutationCSRF preserves the POST-only
+// security contract of authentication mutations.
 func requireAuthMutationCSRF(
+	next http.Handler,
+) http.Handler {
+	return requireMutationCSRF(
+		http.MethodPost,
+		next,
+	)
+}
+
+// requireMutationCSRF protects a management mutation
+// using its explicitly permitted HTTP method.
+//
+// This supplements administrator authentication
+// and local management security.
+func requireMutationCSRF(
+	method string,
 	next http.Handler,
 ) http.Handler {
 	return http.HandlerFunc(func(
@@ -28,10 +36,10 @@ func requireAuthMutationCSRF(
 			"no-store",
 		)
 
-		if r.Method != http.MethodPost {
+		if r.Method != method {
 			w.Header().Set(
 				"Allow",
-				http.MethodPost,
+				method,
 			)
 
 			writeDeviceError(
@@ -42,14 +50,15 @@ func requireAuthMutationCSRF(
 			return
 		}
 
-		// Never trust forwarded protocol headers.
+		// Trust the actual TLS connection, never
+		// forwarded protocol headers.
 		if r.TLS == nil {
 			writeAuthCSRFFailure(w)
 			return
 		}
 
-		// Authentication mutations require an
-		// explicit, unambiguous Origin header.
+		// Administrative mutations require exactly
+		// one explicit Origin header.
 		origins := r.Header.Values("Origin")
 
 		if len(origins) != 1 ||
@@ -58,19 +67,14 @@ func requireAuthMutationCSRF(
 			return
 		}
 
-		// Reuse the existing canonical management
-		// authority, Origin and Fetch Metadata checks.
-		//
-		// Unlike ordinary management requests,
-		// authentication mutations cannot omit Origin.
+		// Validate canonical management authority,
+		// Origin and Fetch Metadata.
 		if !isLocalManagementRequest(r) {
 			writeAuthCSRFFailure(w)
 			return
 		}
 
-		// Require exactly one custom CSRF header.
-		// Do not accept alternate values, whitespace
-		// or comma-separated header combinations.
+		// Require exactly one canonical CSRF header.
 		values := r.Header.Values(
 			authCSRFHeaderName,
 		)

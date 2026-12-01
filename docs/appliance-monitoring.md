@@ -1,8 +1,9 @@
 # Appliance-Native Monitoring
 
 Status: Monitoring foundation, network executors,
-scheduler, and appliance lifecycle integration
-implemented; management integration remains under
+scheduler, appliance lifecycle integration, authenticated
+management API, and administrative audit integration
+implemented. Web console integration remains under
 development.
 
 ## Implementation Status
@@ -50,13 +51,26 @@ Implemented components include:
 - Coordinated monitoring and appliance shutdown.
 - Monitoring persistence across appliance restarts.
 - Production service and daemon integration tests.
+- Authenticated monitoring status and configuration retrieval.
+- Paginated execution history retrieval.
+- Strict administrative mutation request validation.
+- Administrator-authorized monitoring configuration creation.
+- Revision-matched configuration replacement.
+- Explicit monitoring enable and disable operations.
+- Administrative monitoring deletion.
+- Persistent session authorization within mutation transactions.
+- Transactional administrative audit recording.
+- Database migration 014 for monitoring audit targets.
+- Canonical management path enforcement.
+- Concurrent administrative mutation verification.
+- Atomic mutation and audit rollback verification.
+- Production management API and scheduler integration tests.
 
 The following components remain under development:
 
-- Authenticated management API endpoints.
-- Administrator-authorized monitoring configuration.
-- Administrative audit integration.
 - Web console configuration and visualization.
+- Shared frontend monitoring API models and client operations.
+- Monitoring-specific browser integration tests.
 
 The remaining sections describe the implementation contract
 for the completed appliance-native monitoring subsystem.
@@ -1266,8 +1280,18 @@ Deleting a check cascades to its associated execution
 history.
 
 Configuration mutations expose transaction-scoped
-operations for future administrator session authorization
-and transactional audit recording.
+operations used by the administrative monitoring
+repository.
+
+Management-facing mutations execute through persistent
+session-authorized write transactions.
+
+Configuration changes and their administrative audit
+events commit atomically.
+
+Session authorization is revalidated before transaction
+commit. Authorization, mutation, or audit failures prevent
+partial administrative changes from persisting.
 
 ### Execution Result Publication
 
@@ -1367,36 +1391,98 @@ History queries are isolated by check identity.
 All query parameter values are bound separately from
 SQL statements.
 
+
 ## Administration
 
-Health-check configuration will be exposed through the
-authenticated management API.
+Health-check configuration is exposed through the
+authenticated monitoring management API.
 
-Monitoring management endpoints and administrator
-mutation workflows are not yet implemented.
+Supported operations include:
 
-The following requirements define the planned
-administrative security contract.
+- Listing monitoring checks and current health.
+- Retrieving an individual monitoring check.
+- Retrieving paginated execution history.
+- Creating disabled monitoring configurations.
+- Replacing monitoring configuration.
+- Explicitly enabling and disabling checks.
+- Permanently deleting checks and execution history.
 
 Administrative mutations require:
 
 - Verified local management HTTPS.
 - A valid administrator session.
 - Same-origin CSRF protection.
+- Canonical request paths.
+- Strict request validation.
 - Transaction-boundary authorization.
 - Transactional administrative audit recording.
 
-Monitoring configuration mutations must not implicitly
-grant broader outbound network permissions.
+Configuration replacement preserves the persisted
+enabled state.
+
+Configuration replacement, enabled-state changes, and
+deletion require the current configuration revision.
+
+Identical configuration replacements and enabled-state
+requests do not consume another revision or produce
+additional administrative audit events.
+
+An obsolete revision is rejected even when the
+requested configuration is otherwise identical.
+
+Monitoring configuration mutations do not grant broader
+outbound network permissions.
 
 The permitted network policy remains controlled through
 local appliance configuration.
 
-Ordinary monitoring queries and background refresh do
-not renew administrator session activity.
+Monitoring queries and administrative mutations do not
+renew administrator session activity.
 
 Administrative responses exclude sensitive internal
 execution diagnostics.
+
+### Administrative Audit Events
+
+Database migration 014 extends the existing administrative
+audit schema with the monitoring_check target kind.
+
+The supported monitoring administrative events are:
+
+| Event | Meaning |
+| --- | --- |
+| monitoring.check.created | Monitoring configuration created |
+| monitoring.check.updated | Monitoring configuration replaced |
+| monitoring.check.enabled | Monitoring configuration enabled |
+| monitoring.check.disabled | Monitoring configuration disabled |
+| monitoring.check.deleted | Monitoring configuration deleted |
+
+Audit records identify the authenticated administrator
+and the affected monitoring check.
+
+The administrator identity is derived from persistent
+session authorization, never from request payloads.
+
+Audit events do not contain submitted configuration
+values, authentication tokens, credential hashes,
+network response bodies, or raw execution diagnostics.
+
+Configuration mutations and their audit events execute
+within the same SQLite transaction.
+
+Failed authorization, revision conflicts, rejected
+requests, and unchanged configurations do not produce
+successful monitoring administrative audit events.
+
+Scheduler execution results are stored independently
+from administrative audit events.
+
+Deleting a monitoring check removes its execution
+history but preserves its administrative audit records.
+
+See [Monitoring Management API](monitoring-api.md)
+for the complete HTTP request and response contract.
+
 
 ## Web Console
 

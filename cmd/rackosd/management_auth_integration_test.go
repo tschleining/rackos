@@ -29,6 +29,10 @@ func TestDaemonEnforcesManagementAuthentication(
 ) {
 	cfg := newAdministratorTestConfig(t)
 
+	// Monitoring management integration must never
+	// initiate outbound monitoring connections.
+	cfg.MonitoringAllowedNetworks = ""
+
 	seedDaemonAdministrator(
 		t,
 		cfg.DataDir,
@@ -331,6 +335,7 @@ func TestDaemonEnforcesManagementAuthentication(
 	}
 
 	protectedPaths := []string{
+		"/api/v1/monitoring/checks",
 		"/api/v1/devices",
 		"/api/v1/devices/summary",
 		"/api/v1/devices/" + deviceID,
@@ -584,6 +589,48 @@ func TestDaemonEnforcesManagementAuthentication(
 			http.StatusOK,
 		)
 	}
+
+	// Native monitoring is available through the
+	// authenticated production management server.
+	_, monitoringPayload := request(
+		http.MethodGet,
+		"/api/v1/monitoring/checks",
+		"",
+		false,
+		"",
+		http.StatusOK,
+	)
+
+	var monitoringList struct {
+		Checks []json.RawMessage `json:"checks"`
+		Total  int               `json:"total"`
+	}
+
+	if err := json.Unmarshal(
+		monitoringPayload,
+		&monitoringList,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if monitoringList.Checks == nil ||
+		len(monitoringList.Checks) != 0 ||
+		monitoringList.Total != 0 {
+		t.Fatal("incorrect initial daemon monitoring list")
+	}
+
+	// Exercise the complete production monitoring API
+	// using the authenticated appliance connection.
+	exerciseDaemonMonitoringManagement(
+		t,
+		ctx,
+		client,
+		origin,
+		cookie.Value,
+		previousSession.Token(),
+		cfg.DataDir,
+		account.ID,
+	)
 
 	// Unregistered API routes remain
 	// ordinary HTTP errors after authentication.
@@ -975,6 +1022,17 @@ func TestDaemonEnforcesManagementAuthentication(
 		http.MethodPost,
 		"/api/v1/auth/activity",
 		"",
+		true,
+		cookie.Value,
+		http.StatusUnauthorized,
+	)
+
+	// A revoked administrator session must not
+	// authorize monitoring configuration creation.
+	request(
+		http.MethodPost,
+		daemonMonitoringChecksPath,
+		daemonMonitoringCreatePayload,
 		true,
 		cookie.Value,
 		http.StatusUnauthorized,

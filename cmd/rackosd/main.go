@@ -244,6 +244,12 @@ func run(
 
 	monitoringRepository := monitoring.NewRepository(db)
 
+	monitoringAdministrativeRepository :=
+		monitoring.NewAdministrativeRepository(
+			monitoringRepository,
+			sessionRepository,
+		)
+
 	monitoringService, err := monitoring.NewService(
 		monitoringRepository,
 		monitoringPolicy,
@@ -283,7 +289,7 @@ func run(
 		)
 	}
 
-	httpServer, err := httpserver.NewAuthenticatedManagementServerWithEnrollment(
+	httpServer, err := httpserver.NewAuthenticatedManagementServerWithMonitoring(
 		cfg.HTTPAddr,
 		version,
 		db.PingContext,
@@ -293,6 +299,7 @@ func run(
 		administratorRepository,
 		sessionRepository,
 		enrollmentRepository,
+		monitoringAdministrativeRepository,
 	)
 
 	if err != nil {

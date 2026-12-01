@@ -16,9 +16,19 @@ The appliance-native monitoring scheduler operates
 independently of registered agents and integrates with
 the appliance startup and shutdown lifecycle.
 
-Administrative configuration and visualization of native
-health checks through the management API and web console
-remain under development.
+Native health checks can be created, configured, enabled,
+disabled, and deleted through the authenticated management
+API.
+
+Monitoring status and execution history are available
+through authenticated management endpoints.
+
+Administrative monitoring mutations enforce configuration
+revisions, persistent session authorization, same-origin
+CSRF protection, and transactional audit recording.
+
+Native health-check configuration and visualization through
+the web console remain under development.
 
 The authenticated management console supports agent
 enrollment approval and rejection, registered device
@@ -108,7 +118,7 @@ internal/
     httpserver/         # Authenticated management API and frontend serving
     identity/           # Appliance identity
     inventory/          # Hardware inventory validation and persistence
-    monitoring/         # Native health checks, network policy, executors, scheduling and persistence
+    monitoring/         # Native health checks, executors, scheduling, persistence and administration
     performance/        # Historical performance storage and queries
     pki/                # PKI and certificate rotation
     retention/          # Retention policy and background cleanup
@@ -173,6 +183,7 @@ docs/
   local-ci.md
   management-api.md
   management-authentication.md
+  monitoring-api.md
   performance-metrics.md
   performance-retention.md
   performance-storage.md
@@ -257,7 +268,7 @@ Development roadmap
 - [x] Implement TCP and HTTP/HTTPS health-check execution
 - [x] Implement the appliance-native monitoring scheduler
 - [x] Integrate native monitoring with the appliance lifecycle
-- [ ] Integrate native monitoring with the management API
+- [x] Integrate native monitoring with the management API
 - [ ] Integrate native monitoring with the web console
 - [ ] Implement the first Proxmox connector
 - [ ] Package Linux and Windows agents
@@ -513,7 +524,17 @@ or a running appliance.
 
 #### Management API
 
-The appliance provides an authenticated, read-only HTTPS management API for monitoring registered infrastructure.
+The appliance provides an authenticated HTTPS management
+API for monitoring registered infrastructure, administering
+agent enrollment, and managing appliance-native health
+checks.
+
+Device, hardware inventory, and performance endpoints
+remain read-only.
+
+Native monitoring administration supports configuration
+creation, replacement, explicit activation and deactivation,
+and permanent deletion.
 
 The default base URL is:
 
@@ -586,9 +607,27 @@ and at the outbound connection boundary.
 The network configuration does not create health checks
 or automatically discover infrastructure.
 
-Health-check creation, administration, and visualization
-through supported management interfaces remain under
-development.
+Health checks are administered through the authenticated
+monitoring management API.
+
+New checks are disabled by default and require explicit
+activation before execution.
+
+Administrative changes require the current configuration
+revision where applicable and are recorded in the appliance
+audit history.
+
+The destination network policy remains controlled through
+local appliance configuration. Creating or enabling a
+health check does not grant additional outbound network
+permissions.
+
+Native monitoring configuration and visualization through
+the web console remain under development.
+
+See [Monitoring Management API](docs/monitoring-api.md)
+for endpoint definitions, request and response contracts,
+revision handling, and administrative security requirements.
 
 See [Appliance-Native Monitoring](docs/appliance-monitoring.md)
 for the complete implementation and security contract.
@@ -776,6 +815,16 @@ The currently implemented security controls include:
 - Bounded monitoring execution time and concurrency.
 - Sanitized monitoring execution and lifecycle diagnostics.
 - Coordinated monitoring shutdown before database closure.
+- Authenticated native monitoring management endpoints.
+- Strict monitoring mutation request validation.
+- Canonical monitoring API path enforcement.
+- Same-origin CSRF protection for monitoring mutations.
+- Transaction-bound administrator session authorization.
+- Final session authorization before mutation commit.
+- Optimistic monitoring configuration revision enforcement.
+- Transactional monitoring administrative audit recording.
+- Atomic rollback of failed monitoring mutations.
+- Preservation of administrative audit records after check deletion.
 
 Remote management access must remain disabled.
 
@@ -979,3 +1028,22 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Production monitoring service regression tests.
 - Appliance monitoring configuration regression tests.
 - Appliance monitoring lifecycle integration tests.
+- Authenticated monitoring configuration and status endpoints.
+- Current-revision monitoring health retrieval.
+- Paginated monitoring execution history.
+- Precision-safe monitoring revision and sequence representations.
+- Strict monitoring configuration request parsing.
+- Disabled-by-default administrative check creation.
+- Revision-matched monitoring configuration replacement.
+- Explicit monitoring enable and disable operations.
+- Administrative monitoring configuration deletion.
+- Cascading monitoring execution history deletion.
+- Monitoring administrative audit migration 014.
+- Persistent session-authorized monitoring transactions.
+- Transactional monitoring mutation and audit integration.
+- Monitoring mutation rollback and recovery tests.
+- Concurrent administrative monitoring mutation tests.
+- Monitoring configuration capacity enforcement under concurrency.
+- Canonical monitoring API routing security tests.
+- Monitoring request parser fuzz testing.
+- Production daemon monitoring management integration tests.

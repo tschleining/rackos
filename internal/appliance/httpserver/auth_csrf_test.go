@@ -520,3 +520,136 @@ func withAuthCSRFLocalAddress(
 		address,
 	)
 }
+
+func TestManagementMutationCSRFMethods(t *testing.T) {
+	const origin = "https://127.0.0.1:8443"
+
+	for _, method := range []string{
+		http.MethodPost,
+		http.MethodPut,
+		http.MethodDelete,
+	} {
+		t.Run(method, func(t *testing.T) {
+			tests := []struct {
+				name     string
+				method   string
+				origin   string
+				csrf     string
+				expected int
+			}{
+				{
+					"valid mutation",
+					method,
+					origin,
+					"1",
+					http.StatusNoContent,
+				},
+				{
+					"incorrect method",
+					http.MethodGet,
+					origin,
+					"1",
+					http.StatusMethodNotAllowed,
+				},
+				{
+					"missing origin",
+					method,
+					"",
+					"1",
+					http.StatusForbidden,
+				},
+				{
+					"foreign origin",
+					method,
+					"https://example.com",
+					"1",
+					http.StatusForbidden,
+				},
+				{
+					"missing CSRF header",
+					method,
+					origin,
+					"",
+					http.StatusForbidden,
+				},
+				{
+					"incorrect CSRF header",
+					method,
+					origin,
+					"true",
+					http.StatusForbidden,
+				},
+			}
+
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					calls := 0
+
+					handler := requireMutationCSRF(
+						method,
+						http.HandlerFunc(func(
+							w http.ResponseWriter,
+							r *http.Request,
+						) {
+							calls++
+
+							w.WriteHeader(
+								http.StatusNoContent,
+							)
+						}),
+					)
+
+					request := httptest.NewRequest(
+						tt.method,
+						origin+monitoringChecksPath,
+						nil,
+					)
+
+					if tt.origin != "" {
+						request.Header.Set(
+							"Origin",
+							tt.origin,
+						)
+					}
+
+					if tt.csrf != "" {
+						request.Header.Set(
+							authCSRFHeaderName,
+							tt.csrf,
+						)
+					}
+
+					recorder := httptest.NewRecorder()
+
+					handler.ServeHTTP(
+						recorder,
+						request,
+					)
+
+					if recorder.Code != tt.expected {
+						t.Fatalf(
+							"expected %d, got %d",
+							tt.expected,
+							recorder.Code,
+						)
+					}
+
+					wantCalls := 0
+
+					if tt.expected == http.StatusNoContent {
+						wantCalls = 1
+					}
+
+					if calls != wantCalls {
+						t.Fatal("unexpected mutation handler invocation")
+					}
+
+					if tt.expected == http.StatusMethodNotAllowed &&
+						recorder.Header().Get("Allow") != method {
+						t.Fatal("incorrect permitted method")
+					}
+				})
+			}
+		})
+	}
+}
