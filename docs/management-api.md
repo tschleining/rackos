@@ -12,10 +12,6 @@ Enrollment approval and rejection and native monitoring
 configuration administration are supported administrative
 mutations.
 
-Device, inventory, and performance operations are read-only.
-Enrollment approval and rejection are supported administrative
-mutations.
-
 A separate administrator authentication API provides login, logout, session inspection, and session activity renewal.
 
 ## Connection
@@ -45,8 +41,22 @@ See [Management Authentication](management-authentication.md) for the authentica
 
 ## Endpoints
 
+
 | Method | Endpoint | Description |
 | --- | --- | --- |
+| GET | `/healthz` | Appliance liveness |
+| GET | `/readyz` | Appliance readiness |
+| GET | `/api/v1/version` | Appliance version |
+| GET | `/api/v1/devices` | List registered devices |
+| GET | `/api/v1/devices/{id}` | Retrieve a device |
+| GET | `/api/v1/devices/summary` | Device status counts |
+| GET | `/api/v1/devices/{id}/inventory` | Retrieve hardware inventory |
+| GET | `/api/v1/devices/{id}/performance/latest` | Latest performance snapshot |
+| GET | `/api/v1/devices/{id}/performance/history` | Paginated historical performance |
+| GET | `/api/v1/enrollments` | List enrollment requests |
+| GET | `/api/v1/enrollments/{id}` | Retrieve an enrollment request |
+| POST | `/api/v1/enrollments/{id}/approve` | Approve an eligible enrollment |
+| POST | `/api/v1/enrollments/{id}/reject` | Reject an eligible enrollment |
 | GET | `/api/v1/monitoring/checks` | List monitoring checks and current status |
 | POST | `/api/v1/monitoring/checks` | Create a disabled monitoring check |
 | GET | `/api/v1/monitoring/checks/{id}` | Retrieve a monitoring check |
@@ -55,6 +65,7 @@ See [Management Authentication](management-authentication.md) for the authentica
 | GET | `/api/v1/monitoring/checks/{id}/history` | Retrieve paginated execution history |
 | POST | `/api/v1/monitoring/checks/{id}/enable` | Enable a monitoring check |
 | POST | `/api/v1/monitoring/checks/{id}/disable` | Disable a monitoring check |
+
 
 GET routes also support HEAD through the standard
 Go HTTP router.
@@ -302,20 +313,57 @@ See [Agent Enrollment Approval](agent-enrollment-approval.md)
 for the enrollment state machine, clock semantics, audit
 behavior, agent recovery, and compatibility requirements.
 
+
 ## Appliance-Native Monitoring
 
-The appliance-native monitoring scheduler operates
-as part of the RackOS appliance lifecycle.
+Appliance-native monitoring endpoints provide administrative
+configuration, current health information, and retained
+execution history independently of registered agents.
 
-Authenticated monitoring management endpoints
-are under development.
+All monitoring endpoints require a valid administrator
+session over verified local management HTTPS.
+
+Monitoring mutation requests additionally require:
+
+- An explicit matching Origin header.
+- Exactly one X-RackOS-CSRF header with value 1.
+- Canonical resource paths.
+- Strict request validation.
+- Persistent transaction-bound session authorization.
+
+New monitoring checks are disabled by default.
+
+Configuration replacement preserves the persisted enabled
+state. Explicit activation and deactivation are separate
+administrative operations.
+
+Configuration replacement, enabled-state changes, and
+deletion require the current configuration revision.
+
+Revisions and execution publication sequences are
+represented as decimal strings to preserve signed
+64-bit integer precision in JavaScript clients.
+
+History endpoints provide bounded cursor-based pagination.
+
+Successful configuration changes are recorded in the
+administrative audit history.
+
+Monitoring administration does not modify the appliance
+destination network policy or renew administrator
+session activity.
+
+Native monitoring configuration and visualization through
+the web console remain under development.
 
 See [Appliance-Native Monitoring Management API](monitoring-api.md)
-for the proposed endpoint, response, authorization,
-configuration, and execution history contract.
+for complete endpoint definitions, request examples,
+response representations, revision semantics, error
+handling, and security requirements.
 
-The proposed monitoring endpoints are not yet
-available through the management server.
+See [Appliance-Native Monitoring](appliance-monitoring.md)
+for execution behavior and destination authorization.
+
 
 ## List Devices
 

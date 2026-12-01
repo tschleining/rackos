@@ -347,7 +347,8 @@ Cookies are scoped by host rather than TCP port. Management hosts must therefore
 
 ## CSRF Protection
 
-Authentication and enrollment decision mutations require:
+Authentication, enrollment decision, and monitoring
+configuration mutations require:
 
 1. An actual HTTPS connection.
 2. Exactly one matching Origin header.
@@ -360,9 +361,13 @@ RackOS does not authorize cross-origin CORS requests.
 
 Cross-origin form submissions cannot provide the required custom header.
 
-Authentication and enrollment decision mutations do not accept requests with missing or ambiguous Origin headers.
+Authentication, enrollment decision, and monitoring
+configuration mutations do not accept requests with
+missing or ambiguous Origin headers.
 
-Non-browser authentication clients must explicitly supply the required Origin and custom CSRF header.
+Non-browser clients performing administrative mutations
+must explicitly supply the required Origin and custom
+CSRF header.
 
 Forwarded protocol headers are not trusted.
 
@@ -435,6 +440,45 @@ than automatic mutation replay.
 Canceling a browser request cannot undo a committed transaction.
 
 See [Agent Enrollment Approval](agent-enrollment-approval.md).
+
+
+## Monitoring Mutation Authorization
+
+Native monitoring configuration mutations require a valid
+administrator session and same-origin CSRF protection.
+
+The management authentication middleware establishes the
+administrator session associated with the HTTP request.
+
+The administrative monitoring repository independently
+revalidates persistent session authorization within the
+SQLite write transaction.
+
+Configuration revision validation, configuration mutation,
+and administrative audit recording execute within that
+transaction.
+
+Session authorization is revalidated before transaction
+commit.
+
+Authorization or audit failures roll back configuration
+changes and associated execution history deletion.
+
+Administrator identity is derived from the authenticated
+session rather than client-supplied mutation data.
+
+Monitoring reads and mutations do not renew administrator
+session activity.
+
+Identical configuration changes require valid authorization
+and the current revision even when no persistent change
+is necessary.
+
+Monitoring configuration administration does not grant
+additional outbound network permissions.
+
+See [Appliance-Native Monitoring Management API](monitoring-api.md).
+
 
 ## Security Boundaries
 
