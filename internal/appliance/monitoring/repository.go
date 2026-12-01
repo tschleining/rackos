@@ -287,7 +287,34 @@ func (r *Repository) Get(
 func (r *Repository) List(
 	ctx context.Context,
 ) ([]Check, error) {
-	rows, err := r.db.QueryContext(
+	return listStoredChecks(ctx, r.db)
+}
+
+// checkListQueryer supports configuration queries
+// through either a database or an existing transaction.
+type checkListQueryer interface {
+	QueryContext(
+		context.Context,
+		string,
+		...any,
+	) (*sql.Rows, error)
+}
+
+var (
+	_ checkListQueryer = (*sql.DB)(nil)
+	_ checkListQueryer = (*sql.Tx)(nil)
+)
+
+// listStoredChecks retrieves validated configuration
+// records without owning the database transaction.
+//
+// Results remain bounded by the maximum supported
+// monitoring configuration capacity.
+func listStoredChecks(
+	ctx context.Context,
+	queryer checkListQueryer,
+) ([]Check, error) {
+	rows, err := queryer.QueryContext(
 		ctx,
 		"SELECT "+checkColumns+
 			` FROM monitoring_checks
@@ -325,6 +352,12 @@ func (r *Repository) List(
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf(
 			"iterate monitoring checks: %w", err,
+		)
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf(
+			"close monitoring check query: %w", err,
 		)
 	}
 

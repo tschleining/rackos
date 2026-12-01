@@ -50,7 +50,38 @@ func NewAuthenticatedManagementHandlerWithEnrollment(
 	sessions AdministratorSessionStore,
 	enrollmentRepository EnrollmentReader,
 ) http.Handler {
+	return NewAuthenticatedManagementHandlerWithMonitoring(
+		version,
+		check,
+		deviceRepository,
+		performanceRepository,
+		inventoryRepository,
+		administrators,
+		sessions,
+		enrollmentRepository,
+		nil,
+	)
+}
 
+// NewAuthenticatedManagementHandlerWithMonitoring
+// constructs the complete authenticated management
+// router with optional enrollment and native
+// monitoring management routes.
+//
+// All protected routes share the same administrator
+// session authentication and local management security
+// infrastructure.
+func NewAuthenticatedManagementHandlerWithMonitoring(
+	version string,
+	check ReadinessCheck,
+	deviceRepository DeviceReader,
+	performanceRepository PerformanceReader,
+	inventoryRepository InventoryReader,
+	administrators AdministratorAuthenticationReader,
+	sessions AdministratorSessionStore,
+	enrollmentRepository EnrollmentReader,
+	monitoringRepository MonitoringReader,
+) http.Handler {
 	api := &authAPIHandler{
 		administrators: administrators,
 		sessions:       sessions,
@@ -66,18 +97,34 @@ func NewAuthenticatedManagementHandlerWithEnrollment(
 		inventoryRepository,
 	)
 
-	if enrollmentRepository != nil {
+	if enrollmentRepository != nil ||
+		monitoringRepository != nil {
 		mux := http.NewServeMux()
 
-		registerEnrollmentRoutes(
-			mux,
-			enrollmentRepository,
-		)
+		if enrollmentRepository != nil {
+			registerEnrollmentRoutes(
+				mux,
+				enrollmentRepository,
+			)
+		}
+
+		if monitoringRepository != nil {
+			registerMonitoringRoutes(
+				mux,
+				monitoringRepository,
+			)
+		}
 
 		// Preserve all existing management routes.
 		mux.Handle("/", management)
 
 		management = mux
+	}
+
+	if monitoringRepository != nil {
+		management = rejectNoncanonicalMonitoringPaths(
+			management,
+		)
 	}
 
 	protectedManagement := protectManagementAuthentication(

@@ -291,6 +291,9 @@ var migrations = []string{
 
 	// Migration 013: Appliance-native monitoring.
 	migration013Monitoring,
+
+	// Migration 014: Monitoring administration audit events.
+	migration014MonitoringAudit,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

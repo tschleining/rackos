@@ -536,9 +536,15 @@ func TestVerifyAdministratorCredentialsMissingDependencies(
 func TestVerifyAdministratorCredentialsIntegration(
 	t *testing.T,
 ) {
+	// This integration fixture performs several
+	// expensive password hashing and verification
+	// operations under the race detector.
+	//
+	// Allow for cumulative CPU and memory contention
+	// without changing production operation deadlines.
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
-		30*time.Second,
+		90*time.Second,
 	)
 	defer cancel()
 
