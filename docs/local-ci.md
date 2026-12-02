@@ -76,6 +76,25 @@ Display available options:
 
 Browser validation executes three complementary suites:
 
+The management HTTPS suite includes native monitoring
+browser integration tests covering authenticated check
+creation, configuration replacement, revision conflicts,
+enablement, execution history, disablement, and deletion.
+
+The isolated browser-test appliance explicitly uses an
+empty monitoring destination allowlist.
+
+Native monitoring execution therefore produces
+destination-policy rejection results without contacting
+external infrastructure.
+
+This verifies the real appliance scheduler, transactional
+result persistence, effective health calculation,
+management API, and browser presentation.
+
+The monitoring browser suite does not require an
+enrolled agent or an external monitoring target.
+
 | Suite | Environment |
 | --- | --- |
 | Management HTTPS | Real isolated appliance |

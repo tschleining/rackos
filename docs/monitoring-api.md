@@ -1,8 +1,8 @@
 
 # Appliance-Native Monitoring Management API
 
-Status: Implemented. Web console integration remains
-under development.
+Status: Implemented, including authenticated web console
+integration.
 
 The appliance-native monitoring subsystem is operational
 within the RackOS appliance daemon.
@@ -739,8 +739,11 @@ response body.
 Administrative audit records survive deletion of
 the corresponding monitoring check.
 
-The web console must require explicit deletion
-confirmation before issuing this request.
+The web console requires explicit deletion confirmation
+before issuing this request.
+
+The confirmation is bound to the reviewed check identity,
+configuration revision, and administrative enabled state.
 
 ## Configuration Revision Enforcement
 
@@ -980,6 +983,60 @@ before attempting another mutation.
 Canceling an HTTP request cannot undo a transaction
 that has already committed.
 
+## Web Console Client Integration
+
+The embedded web management console consumes the
+monitoring management API through the shared
+TypeScript API client.
+
+The client validates monitoring request and response
+representations before exposing them to application
+components.
+
+Monitoring configuration revisions and execution
+publication sequences are preserved as canonical
+decimal strings.
+
+History continuation validation additionally checks
+execution identity uniqueness, publication sequence
+ordering, cursor progression, check identity, and
+retention bounds across retrieved pages.
+
+The console implements every documented monitoring
+administrative operation.
+
+Configuration editing and lifecycle confirmations
+remain bound to the reviewed configuration revision.
+
+The session-scoped mutation coordinator prevents
+concurrent administrative submissions within the
+current authenticated application generation.
+
+Mutation outcomes are followed by authoritative
+collection retrieval and individual check retrieval
+where applicable.
+
+Recovery requests retrieve state and do not replay
+the original administrative mutation.
+
+If a creation outcome cannot be confirmed, the
+console requires explicit review of the complete
+monitoring collection before permitting additional
+administrative operations.
+
+This session-local restriction reduces accidental
+duplicate creation but is not an idempotency protocol.
+
+Cancellation, authentication retirement, and client
+cache disposal cannot undo an already committed
+appliance transaction.
+
+The appliance remains authoritative for persistent
+configuration, administrative authorization, audit
+records, execution history, and effective health.
+
+See [Web Management Console](web-console.md) for
+frontend architecture and browser recovery behavior.
 
 ## Error Responses
 
@@ -1083,6 +1140,13 @@ Regression and integration tests must verify:
 - Sanitized error responses.
 - Scheduler reconciliation of committed changes.
 - Integrated daemon monitoring management behavior.
+- Shared TypeScript monitoring client validation.
+- Authenticated browser monitoring administration.
+- Revision-bound browser editing and confirmations.
+- Authoritative frontend mutation recovery.
+- Uncertain creation review enforcement.
+- Session-scoped monitoring operation isolation.
+- Verified HTTPS monitoring browser integration.
 
 Tests must use isolated appliance databases and
 controlled network environments.
@@ -1092,7 +1156,6 @@ weakened to accommodate test execution.
 
 ## Out of Scope
 
-- Web console monitoring interfaces.
 - Remote browser-based management.
 - Arbitrary URL monitoring.
 - DNS-based destination selection.

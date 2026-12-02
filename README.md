@@ -27,8 +27,13 @@ Administrative monitoring mutations enforce configuration
 revisions, persistent session authorization, same-origin
 CSRF protection, and transactional audit recording.
 
-Native health-check configuration and visualization through
-the web console remain under development.
+Native health-check configuration and visualization are
+implemented in the authenticated web console.
+
+Administrators can create, configure, enable, disable,
+and delete monitoring checks, inspect current health,
+and retrieve paginated execution history independently
+of registered agents.
 
 The authenticated management console supports agent
 enrollment approval and rejection, registered device
@@ -269,7 +274,7 @@ Development roadmap
 - [x] Implement the appliance-native monitoring scheduler
 - [x] Integrate native monitoring with the appliance lifecycle
 - [x] Integrate native monitoring with the management API
-- [ ] Integrate native monitoring with the web console
+- [x] Integrate native monitoring with the web console
 - [ ] Implement the first Proxmox connector
 - [ ] Package Linux and Windows agents
 - [ ] Produce reproducible firmware and test the production update flow
@@ -388,13 +393,27 @@ The management console provides:
 - Hardware inventory visualization.
 - Latest CPU, memory, storage, and network measurements.
 - Historical performance charts.
+- Appliance-native monitoring overview and health summaries.
+- Monitoring check search and health-state filtering.
+- Individual monitoring configuration and execution details.
+- Paginated monitoring execution history.
+- Native TCP, HTTP, and verified HTTPS check creation.
+- Revision-bound monitoring configuration editing.
+- Explicit monitoring enablement, disablement, and deletion.
+- Authoritative administrative operation recovery.
 - Automatic refresh and cached data warnings.
 
 The management interface remains local-only.
 
-Infrastructure monitoring is read-only. Administrator
-authentication and explicit enrollment decisions are the
-supported browser mutation workflows.
+Registered device, inventory, and performance information
+remain read-only.
+
+Supported browser mutation workflows include administrator
+authentication, explicit enrollment decisions, and
+appliance-native monitoring configuration administration.
+
+Monitoring administration does not grant outbound network
+permissions or modify the appliance destination policy.
 
 Administrator authentication endpoints, persistent sessions, and the browser authentication interface are implemented.
 
@@ -608,7 +627,11 @@ The network configuration does not create health checks
 or automatically discover infrastructure.
 
 Health checks are administered through the authenticated
-monitoring management API.
+management console and monitoring management API.
+
+Open the Monitoring workspace in the integrated console:
+
+    https://127.0.0.1:8080/monitoring
 
 New checks are disabled by default and require explicit
 activation before execution.
@@ -622,8 +645,20 @@ local appliance configuration. Creating or enabling a
 health check does not grant additional outbound network
 permissions.
 
-Native monitoring configuration and visualization through
-the web console remain under development.
+The management console supports native monitoring
+configuration, current health visualization, execution
+history, and explicit administrative lifecycle operations.
+
+Configuration editing and administrative confirmations
+remain bound to the reviewed configuration revision.
+
+The console does not automatically replay failed or
+uncertain administrative mutations. Authoritative
+appliance information must be retrieved before further
+administrative changes are permitted.
+
+See [Web Management Console](docs/web-console.md)
+for browser workflows and recovery behavior.
 
 See [Monitoring Management API](docs/monitoring-api.md)
 for endpoint definitions, request and response contracts,
@@ -825,6 +860,16 @@ The currently implemented security controls include:
 - Transactional monitoring administrative audit recording.
 - Atomic rollback of failed monitoring mutations.
 - Preservation of administrative audit records after check deletion.
+- Session-isolated monitoring query and mutation state.
+- Strict frontend monitoring request and response validation.
+- Revision-bound monitoring configuration editing.
+- Explicit revision-bound monitoring lifecycle confirmations.
+- Prevention of automatic monitoring mutation replay.
+- Authoritative monitoring state recovery following uncertain operations.
+- Explicit collection review following uncertain check creation.
+- Suppression of deleted monitoring check information.
+- Cancellation of outstanding monitoring requests on session retirement.
+- Isolation of obsolete monitoring operation completions.
 
 Remote management access must remain disabled.
 
@@ -1047,3 +1092,29 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Canonical monitoring API routing security tests.
 - Monitoring request parser fuzz testing.
 - Production daemon monitoring management integration tests.
+- Shared TypeScript monitoring configuration and response models.
+- Strict monitoring API client validation.
+- Precision-preserving monitoring revision and sequence handling.
+- Authenticated monitoring API client read operations.
+- Authenticated monitoring API client administrative mutations.
+- Monitoring collection, detail, and execution history query hooks.
+- Bounded monitoring history pagination validation.
+- Session-scoped monitoring mutation coordination.
+- Authoritative monitoring query cache recovery.
+- Appliance-native monitoring overview and navigation.
+- Monitoring health summaries and check filtering.
+- Individual monitoring configuration and execution details.
+- Paginated monitoring execution history visualization.
+- Protocol-aware monitoring configuration forms.
+- Browser-based disabled monitoring check creation.
+- Revision-bound monitoring configuration editing.
+- Concurrent configuration change detection.
+- Preservation of unsaved configuration drafts during refresh.
+- Explicit monitoring enable and disable confirmations.
+- Explicit permanent monitoring deletion confirmation.
+- Deleted monitoring execution history cache cleanup.
+- Uncertain monitoring creation review enforcement.
+- Monitoring administrative operation navigation isolation.
+- Monitoring authentication and session isolation regression tests.
+- Verified HTTPS native monitoring browser lifecycle tests.
+- Integrated monitoring destination policy rejection tests.

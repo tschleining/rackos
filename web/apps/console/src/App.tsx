@@ -52,6 +52,26 @@ import {
   NotFoundPage,
 } from "./pages/NotFoundPage";
 
+import {
+  MonitoringPage,
+} from "./pages/MonitoringPage";
+
+import {
+  MonitoringDetailPage,
+} from "./pages/MonitoringDetailPage";
+
+import {
+  MonitoringLayout,
+} from "./layouts/MonitoringLayout";
+
+import {
+  MonitoringCreatePage,
+} from "./pages/MonitoringCreatePage";
+
+import {
+  MonitoringEditPage,
+} from "./pages/MonitoringEditPage";
+
 const PerformancePage = lazy(
   () =>
     import("./pages/PerformancePage").then(
@@ -104,6 +124,31 @@ export default function App() {
                 <PerformancePage />
               </Suspense>
             }
+          />
+        </Route>
+
+        <Route
+          path="monitoring"
+          element={<MonitoringLayout />}
+        >
+          <Route
+            index
+            element={<MonitoringPage />}
+          />
+
+          <Route
+            path="new"
+            element={<MonitoringCreatePage />}
+          />
+
+          <Route
+            path=":checkId"
+            element={<MonitoringDetailPage />}
+          />
+
+          <Route
+            path=":checkId/edit"
+            element={<MonitoringEditPage />}
           />
         </Route>
 

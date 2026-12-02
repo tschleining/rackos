@@ -1,4 +1,5 @@
 import {
+  Activity,
   LayoutDashboard,
   Server,
   Settings,
@@ -40,6 +41,12 @@ const navigation = [
     path: "/devices",
     icon: Server,
     end: false,
+  },
+  {
+  label: "Monitoring",
+  path: "/monitoring",
+  icon: Activity,
+  end: false,
   },
   {
     label: "Enrollments",

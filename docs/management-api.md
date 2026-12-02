@@ -353,8 +353,16 @@ Monitoring administration does not modify the appliance
 destination network policy or renew administrator
 session activity.
 
-Native monitoring configuration and visualization through
-the web console remain under development.
+Native monitoring configuration and visualization are
+implemented in the authenticated web management console.
+
+The console supports monitoring collection retrieval,
+individual configuration and health information,
+paginated execution history, and all supported
+administrative monitoring mutations.
+
+See [Web Management Console](web-console.md) for
+frontend behavior and administrative recovery.
 
 See [Appliance-Native Monitoring Management API](monitoring-api.md)
 for complete endpoint definitions, request examples,

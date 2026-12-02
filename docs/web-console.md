@@ -3,9 +3,10 @@
 
 ## Overview
 
-The RackOS Web Management Console provides a local, authenticated,
-interface for monitoring registered infrastructure, inspecting
-stored telemetry, and administering agent enrollment.
+The RackOS Web Management Console provides a local,
+authenticated interface for monitoring registered
+infrastructure, inspecting stored telemetry, administering
+agent enrollment, and managing appliance-native health checks.
 
 The console is implemented using React, TypeScript,
 Vite, Tailwind CSS, TanStack Query, React Router,
@@ -37,6 +38,17 @@ runtime or frontend server is not required in production.
 - Network interface counters and throughput.
 - Historical performance charts.
 - Historical time-range and resource selection.
+- Appliance-native monitoring overview and health summaries.
+- Monitoring check search and health-state filtering.
+- Individual monitoring configuration and execution details.
+- Paginated monitoring execution history.
+- Protocol-aware monitoring configuration forms.
+- Disabled-by-default monitoring check creation.
+- Revision-bound monitoring configuration editing.
+- Explicit monitoring enable, disable, and delete confirmations.
+- Session-scoped monitoring mutation coordination.
+- Authoritative monitoring administrative recovery.
+- Uncertain monitoring creation review enforcement.
 - Automatic data refresh.
 - Loading, empty, offline, and error states.
 - Cached data warnings.
@@ -208,6 +220,10 @@ Rebuild the integrated appliance after modifying frontend source files.
 | /enrollments | Enrollment queue |
 | /enrollments/:enrollmentId | Enrollment details |
 | /system | Appliance information |
+| /monitoring | Native monitoring overview |
+| /monitoring/new | Create a monitoring check |
+| /monitoring/:checkId | Monitoring configuration, health, and execution history |
+| /monitoring/:checkId/edit | Edit monitoring configuration |
 
 Production HTTP routing supports direct navigation
 and browser refresh on application routes.
@@ -333,6 +349,236 @@ The appliance remains authoritative for enrollment expiration.
 
 See [Agent Enrollment Approval](agent-enrollment-approval.md).
 
+## Appliance-Native Monitoring Management
+
+The Monitoring workspace provides infrastructure
+health-check administration independently of registered
+RackOS agents.
+
+The appliance performs all monitoring execution.
+
+The browser does not directly connect to monitored
+infrastructure.
+
+### Monitoring Overview
+
+The monitoring collection displays:
+
+- Total configured checks.
+- Healthy checks.
+- Unhealthy checks.
+- Unknown checks.
+- Disabled checks.
+- Configured monitoring destinations.
+- Monitoring protocols.
+- Execution intervals and timeouts.
+- Latest applicable execution information.
+
+Administrators can search checks and filter the
+collection by effective health state.
+
+Displayed destinations are informational text rather
+than browser-accessible network links.
+
+Check names navigate to individual monitoring
+detail pages.
+
+### Monitoring Details
+
+Individual check pages display persisted configuration,
+administrative enabled state, configuration revision,
+effective health, and the latest applicable execution.
+
+Effective health is determined by the appliance.
+
+The frontend does not independently calculate effective
+health from execution classification or browser time.
+
+Destination policy rejection and internal monitoring
+failures establish unknown health rather than unhealthy
+target status.
+
+### Execution History
+
+Historical execution results are retrieved using
+cursor-based pagination.
+
+The console initially retrieves up to 50 results
+per history request.
+
+Additional results can be retrieved explicitly.
+
+The appliance retains up to 1024 execution results
+per monitoring check.
+
+The frontend validates history continuation ordering,
+check identity, execution identity uniqueness, cursor
+progression, and retention bounds.
+
+Historical results retain their original configuration
+revision.
+
+Revision and publication sequence representations
+remain precise decimal strings.
+
+Execution history is refreshed independently of
+current monitoring check status.
+
+### Monitoring Configuration Forms
+
+The console supports TCP, HTTP, and verified HTTPS
+monitoring configuration.
+
+Configuration forms use structured fields rather
+than arbitrary destination URLs.
+
+Numeric draft values remain strings until validation
+succeeds.
+
+Protocol changes remove nonapplicable HTTP and TLS
+settings without silently replacing the target port.
+
+The shared API client validates configuration before
+submission.
+
+The appliance independently enforces all configuration
+validation requirements.
+
+New monitoring checks are always created disabled.
+
+Creating a monitoring check does not initiate network
+execution or authorize its destination.
+
+### Revision-Bound Editing
+
+The configuration editor initializes only after
+successful retrieval of authoritative check information.
+
+An editing draft retains the configuration revision
+originally reviewed by the administrator.
+
+Automatic refresh does not overwrite unsaved form
+values.
+
+If a newer revision is discovered, the console blocks
+submission against the obsolete configuration.
+
+The administrator must explicitly discard the draft
+and load the current configuration before establishing
+a new editing baseline.
+
+Configuration replacement preserves the administrative
+enabled state.
+
+Unsaved drafts are not persisted across page navigation
+or authentication retirement.
+
+### Administrative Lifecycle
+
+Enablement, disablement, and deletion require
+explicit administrator confirmation.
+
+Confirmations are bound to the selected check identity,
+reviewed revision, and administrative enabled state.
+
+A changed configuration invalidates an obsolete
+confirmation.
+
+The browser does not optimistically change the
+administrative enabled state.
+
+Disabling a check preserves its configuration and
+retained execution history.
+
+Deleting a check permanently removes its configuration
+and execution history.
+
+Administrative audit records remain persisted on the
+appliance.
+
+### Mutation Coordination and Recovery
+
+Monitoring mutations are coordinated by a session-scoped
+provider inside the protected management query boundary.
+
+Only one monitoring administrative operation can be
+outstanding within that authenticated application
+generation.
+
+Mutation coordination uses explicit request submission
+and does not automatically retry or replay mutations.
+
+Following an operation, the coordinator retrieves
+authoritative monitoring collection and relevant
+individual check information.
+
+If authoritative recovery cannot complete, further
+monitoring administrative operations remain blocked.
+
+Recovery requests refresh appliance information
+without replaying the original operation.
+
+Committed outcomes and refresh-required information
+remain available throughout the Monitoring workspace.
+
+### Uncertain Creation Review
+
+An unsuccessful or missing creation response does not
+necessarily establish that the appliance failed to
+commit the configuration.
+
+After an uncertain creation, the mutation coordinator
+blocks additional monitoring administrative requests.
+
+The administrator must review the complete, unfiltered,
+successfully retrieved monitoring collection and
+explicitly acknowledge the review.
+
+Ordinary notification dismissal cannot remove this
+restriction.
+
+The restriction is scoped to the authenticated
+application generation.
+
+It reduces accidental duplicate submissions but is not
+a server-side idempotency guarantee.
+
+### Session Isolation
+
+The monitoring query cache and mutation coordinator
+belong to the current authenticated application generation.
+
+Ordinary navigation preserves session-owned monitoring
+operations.
+
+Operations completing after navigation must not
+redirect the administrator from an unrelated page.
+
+Authentication retirement aborts outstanding monitoring
+requests, retires administrative recovery state, and
+disposes protected query data.
+
+Late responses from retired generations cannot update
+the replacement generation's monitoring information
+or administrative state.
+
+### Destination Security
+
+The console cannot modify the appliance destination
+network allowlist.
+
+All outbound monitoring connections remain subject
+to appliance authorization.
+
+HTTPS verification cannot be disabled through
+monitoring configuration.
+
+See [Appliance-Native Monitoring](appliance-monitoring.md)
+for execution behavior and security restrictions.
+
+See [Monitoring Management API](monitoring-api.md)
+for monitoring management contracts.
+
 ## Data Refresh
 
 | Information | Automatic refresh |
@@ -346,9 +592,16 @@ See [Agent Enrollment Approval](agent-enrollment-approval.md).
 | Hardware inventory | 5 minutes |
 | Latest performance | 30 seconds |
 | Historical performance | 60 seconds |
+| Monitoring collection | 15 seconds |
+| Monitoring check status | 5 seconds |
+| Monitoring execution history | No periodic refresh |
 
 Periodic refresh applies while the relevant query is
 active and the browser tab is in the foreground.
+
+Monitoring execution history supports explicit refresh
+and continuation retrieval independently of the
+monitoring collection and detail refresh cycles.
 
 Appliance version information is cached and can be
 refreshed manually.
@@ -432,7 +685,8 @@ navigation to another page.
 
 The management console is local-only.
 
-Infrastructure monitoring remains read-only.
+Registered device, inventory, and performance
+information remain read-only.
 
 The management console requires authenticated administrator access
 over HTTPS using TLS 1.3.
@@ -442,9 +696,18 @@ Protected management responses are not accessible to anonymous clients.
 Authentication tokens are managed exclusively through Secure,
 HttpOnly, SameSite=Strict browser session cookies.
 
-The browser console remains local-only and read-only for infrastructure
-monitoring. Supported mutations include administrator authentication
-and transactionally authorized enrollment approval and rejection.
+The browser console remains local-only.
+
+Supported mutations include administrator authentication,
+transactionally authorized enrollment approval and rejection,
+and appliance-native monitoring configuration administration.
+
+Monitoring configuration mutations require explicit
+administrator actions, applicable configuration revision
+validation, and persistent appliance authorization.
+
+Monitoring administration does not grant outbound
+network access or modify appliance security policy.
 
 Administrator authentication endpoints, persistent sessions, and the browser authentication interface are implemented.
 
@@ -531,6 +794,59 @@ controlled telemetry responses to verify production
 chart rendering independently of a running agent.
 
 The management browser suite does not require an enrolled agent.
+
+### Monitoring Browser Tests
+
+The management HTTPS browser suite includes native
+monitoring administration against the actual integrated
+RackOS appliance.
+
+The monitoring browser tests exercise:
+
+- Anonymous monitoring endpoint rejection.
+- Same-origin mutation CSRF enforcement.
+- Browser-based disabled check creation.
+- Revision-bound configuration replacement.
+- Rejection of obsolete configuration revisions.
+- Explicit monitoring enablement.
+- Actual scheduler execution and result publication.
+- Destination policy rejection.
+- Authoritative unknown health presentation.
+- Historical execution retrieval.
+- Explicit monitoring disablement.
+- Preservation of earlier execution history.
+- Permanent monitoring configuration and history deletion.
+- Deleted resource presentation.
+
+The browser-test appliance explicitly denies all
+outbound monitoring destinations.
+
+A real policy-denied execution validates scheduler,
+repository, management API, and frontend integration
+without contacting external infrastructure.
+
+Successful network execution remains covered by
+controlled backend executor and integration tests.
+
+The monitoring browser tests do not weaken production
+destination policy or TLS verification.
+
+Run only the monitoring browser tests inside a
+supported Linux browser-test environment:
+
+```bash
+./scripts/build-appliance.sh
+
+RACKOS_E2E_SUITE=management \
+  ./scripts/test-console-https.sh monitoring.spec.ts
+```
+
+For complete Docker-based browser validation from the
+host, stage the intended source changes and run:
+
+```bash
+./scripts/test-ci-local.sh browser
+```
 
 ### Enrollment Browser Tests
 
@@ -650,3 +966,5 @@ Automated browser validation currently targets Chromium.
 - [Performance Metrics](performance-metrics.md)
 - [Performance Storage](performance-storage.md)
 - [Historical Performance Retention](performance-retention.md)
+- [Appliance-Native Monitoring](appliance-monitoring.md)
+- [Monitoring Management API](monitoring-api.md)
