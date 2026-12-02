@@ -13,6 +13,10 @@ import {
   createQueryClient,
 } from "../../app/services";
 
+import {
+  MonitoringMutationProvider,
+} from "../monitoring/MonitoringMutationProvider";
+
 /**
  * Own an independent management query cache
  * for a single authenticated generation.
@@ -63,9 +67,11 @@ export function ProtectedQueryProvider({
     };
   }, [client]);
 
-  return (
-    <QueryClientProvider client={client}>
-      {children}
-    </QueryClientProvider>
-  );
+    return (
+      <QueryClientProvider client={client}>
+        <MonitoringMutationProvider>
+          {children}
+        </MonitoringMutationProvider>
+      </QueryClientProvider>
+    );
 }

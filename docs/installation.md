@@ -302,6 +302,11 @@ The management console provides access to:
 - Disk activity.
 - Network activity.
 - Historical performance measurements.
+- Appliance-native monitoring health checks.
+- Monitoring configuration and current health information.
+- Retained monitoring execution history.
+- Monitoring check creation, editing, enablement, disablement,
+  and deletion.
 
 Some measurements may not be available on every operating
 system or hardware configuration.
@@ -720,23 +725,181 @@ discover infrastructure or create health checks.
 
 
 Native health checks can be created and administered
-through the authenticated monitoring management API.
+through the authenticated management console or
+monitoring management API.
 
-The API supports creating, updating, enabling, disabling,
-and deleting health checks and retrieving current status
-and execution history.
-
-New checks are disabled by default.
+New checks are always disabled.
 
 Leave the destination network environment variable unset
 unless the appliance is explicitly authorized to monitor
 selected private IPv4 networks.
 
-Health-check configuration and visualization through the
-web console remain under development.
+#### Create a Native Monitoring Check
+
+Open the integrated management console:
+
+    https://127.0.0.1:8080/monitoring
+
+Sign in as the appliance administrator and select
+Create check.
+
+Configure the monitoring target using the structured
+configuration form.
+
+For example:
+
+| Setting | Example |
+| --- | --- |
+| Check name | NAS connectivity |
+| Protocol | TCP |
+| Target address | 192.168.1.10 |
+| Target port | 443 |
+| Execution interval | 60 seconds |
+| Execution timeout | 5 seconds |
+
+Replace the example address and port with an actual
+service that the appliance is authorized to monitor.
+
+TCP checks verify connection establishment.
+
+HTTP checks additionally require an origin-relative
+request path, such as `/health`.
+
+HTTPS checks verify the remote certificate chain and
+server identity. An optional lowercase ASCII TLS
+server name can be supplied for certificate identity
+verification.
+
+The TLS server name does not change the outbound
+connection destination or authorize DNS resolution.
+
+Select Create check to persist the configuration.
+
+The new check begins at configuration revision 1
+and remains administratively disabled.
+
+Creating a check does not initiate monitoring
+connections.
+
+#### Enable Monitoring Execution
+
+Open the individual monitoring check and select
+Enable check.
+
+Review the confirmation and select Confirm enablement.
+
+The appliance scheduler discovers the enabled
+configuration and begins scheduled execution.
+
+The check initially reports unknown health until an
+applicable result establishes its current health.
+
+Effective health states include:
+
+| State | Meaning |
+| --- | --- |
+| Healthy | A current applicable execution succeeded |
+| Unhealthy | A current applicable execution detected target failure |
+| Unknown | No current trustworthy health result |
+| Disabled | Scheduled execution is administratively disabled |
+
+A destination policy rejection establishes unknown
+health rather than unhealthy target status.
+
+If the destination is denied, review the appliance's
+configured destination network policy.
+
+Do not disable certificate verification or broaden
+network permissions unnecessarily.
+
+#### Inspect Execution History
+
+The individual check page displays its current
+configuration, administrative state, configuration
+revision, and latest applicable execution.
+
+Execution history is refreshed independently of
+current check status.
+
+Select Refresh history to retrieve retained execution
+results.
+
+Select Load more executions when additional historical
+results are available.
+
+The appliance retains up to 1024 execution results
+per check.
+
+History may contain results from previous configuration
+revisions.
+
+Earlier revision results do not establish the effective
+health of the current configuration.
+
+#### Edit a Monitoring Check
+
+Select Edit configuration from the individual check
+page.
+
+Modify the configuration and select Save configuration.
+
+Configuration replacement preserves the existing
+administrative enabled state.
+
+A changed configuration increments the configuration
+revision.
+
+If another administrator changes the configuration
+while editing, the console preserves the unsaved
+draft and blocks submission against the obsolete
+revision.
+
+Review the current configuration before explicitly
+discarding the outdated draft and attempting another
+update.
+
+#### Disable or Delete a Monitoring Check
+
+Select Disable check and confirm the operation to
+stop scheduled execution.
+
+Disabling preserves the configuration and previously
+retained execution history.
+
+Select Delete check and confirm deletion to permanently
+remove the configuration and its execution history.
+
+Deletion cannot be undone.
+
+Administrative audit records survive check deletion.
+
+#### Recover From an Administrative Operation Failure
+
+Monitoring mutations are never automatically replayed.
+
+If the console cannot confirm an administrative
+operation, it retrieves authoritative appliance
+information before allowing further changes.
+
+If recovery cannot complete, use Refresh monitoring
+state after connectivity has been restored.
+
+An uncertain creation request may already have
+committed on the appliance.
+
+Review the complete, successfully retrieved monitoring
+collection before acknowledging the uncertain creation
+outcome.
+
+A successful collection read does not conclusively
+establish that an earlier timed-out transaction can
+never subsequently commit.
 
 See [Appliance-Native Monitoring Management API](monitoring-api.md)
-for authenticated configuration workflows.
+for authenticated configuration contracts.
+
+See [Web Management Console](web-console.md)
+for browser behavior and administrative recovery.
 
 ### Performance Retention
 
@@ -1224,7 +1387,6 @@ as supported installation or deployment workflows:
 - Automatic agent credential renewal.
 - Production deployment support.
 - Dedicated RackOS hardware and firmware distribution.
-- Health-check configuration and visualization through the web console.
 
 
 The appliance-native monitoring foundation, TCP,
@@ -1248,14 +1410,19 @@ unless private IPv4 destination networks are
 explicitly permitted through appliance configuration.
 
 Native health-check administration is available through
-the authenticated management API.
+the authenticated management console and management API.
 
 The appliance remains authoritative for configuration,
 execution scheduling, destination authorization,
 execution history, and health state.
 
 Browser-based native monitoring configuration and
-visualization remain under development.
+visualization are implemented.
+
+Native monitoring does not yet provide automatic
+infrastructure discovery, DNS-based destination
+selection, arbitrary URL monitoring, immediate execution
+requests, alert delivery, or automatic remediation.
 
 
 ## Additional Documentation

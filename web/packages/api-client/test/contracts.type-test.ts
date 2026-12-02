@@ -292,3 +292,86 @@ export const missingCursor: PerformanceHistoryResponse = { device_id: deviceID, 
 
 // @ts-expect-error Historical query limits are numbers.
 export const invalidLimit: PerformanceHistoryQuery = { limit: "25" };
+
+
+import type {
+  MonitoringCheckConfig,
+  MonitoringCheckStatus,
+  MonitoringCreateRequest,
+  MonitoringUpdateRequest,
+  MonitoringRevisionRequest,
+  MonitoringResult,
+} from "../src/index";
+
+type MonitoringAssert<T extends true> = T;
+
+type MonitoringEqual<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2)
+    ? true
+    : false;
+
+export type MonitoringContractAssertions = [
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringCheckStatus["revision"],
+      string
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringResult["sequence"],
+      string
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringCheckStatus["latest_result"],
+      MonitoringResult | null
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringResult["http_status"],
+      number | null
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringUpdateRequest["expected_revision"],
+      string
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringRevisionRequest["expected_revision"],
+      string
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      MonitoringCreateRequest,
+      MonitoringCheckConfig
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      Extract<keyof MonitoringCheckConfig, "enabled">,
+      never
+    >
+  >,
+
+  MonitoringAssert<
+    MonitoringEqual<
+      Extract<keyof MonitoringUpdateRequest, "enabled">,
+      never
+    >
+  >,
+];

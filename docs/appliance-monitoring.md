@@ -2,9 +2,8 @@
 
 Status: Monitoring foundation, network executors,
 scheduler, appliance lifecycle integration, authenticated
-management API, and administrative audit integration
-implemented. Web console integration remains under
-development.
+management API, administrative audit integration, and
+web console integration implemented.
 
 ## Implementation Status
 
@@ -65,12 +64,20 @@ Implemented components include:
 - Concurrent administrative mutation verification.
 - Atomic mutation and audit rollback verification.
 - Production management API and scheduler integration tests.
-
-The following components remain under development:
-
-- Web console configuration and visualization.
 - Shared frontend monitoring API models and client operations.
-- Monitoring-specific browser integration tests.
+- Strict frontend monitoring request and response validation.
+- Monitoring collection, detail, and history query hooks.
+- Session-scoped monitoring mutation coordination.
+- Authoritative monitoring mutation recovery.
+- Monitoring overview and health visualization.
+- Individual monitoring configuration and execution details.
+- Paginated execution history visualization.
+- Protocol-aware monitoring configuration creation and editing.
+- Revision-bound administrative configuration updates.
+- Explicit monitoring lifecycle confirmations.
+- Uncertain creation review enforcement.
+- Monitoring authentication and session isolation tests.
+- Integrated HTTPS monitoring browser tests.
 
 The remaining sections describe the implementation contract
 for the completed appliance-native monitoring subsystem.
@@ -1395,7 +1402,8 @@ SQL statements.
 ## Administration
 
 Health-check configuration is exposed through the
-authenticated monitoring management API.
+authenticated monitoring management API and embedded
+web management console.
 
 Supported operations include:
 
@@ -1486,26 +1494,148 @@ for the complete HTTP request and response contract.
 
 ## Web Console
 
-Appliance-native monitoring visualization and
-configuration are not yet implemented in the
-management console.
+Appliance-native monitoring configuration and visualization
+are implemented in the authenticated RackOS management console.
 
-The planned management console functionality includes:
+The Monitoring workspace provides:
 
-- Health-check overview.
-- Current health state.
-- Individual check details.
-- Recent execution history.
-- Check creation and configuration.
+- Health-check collection overview.
+- Effective health summaries.
+- Check search and health-state filtering.
+- Individual check configuration details.
+- Current applicable execution results.
+- Paginated retained execution history.
+- Protocol-aware monitoring configuration creation.
+- Revision-bound monitoring configuration editing.
 - Explicit enable and disable operations.
-- Explicit deletion confirmation.
-- Monitoring execution and freshness information.
+- Explicit permanent deletion confirmation.
+- Authoritative administrative operation recovery.
+
+The frontend uses the shared TypeScript management API
+client for request validation, response validation,
+cancellation, and sanitized error classification.
+
+Configuration revisions and execution publication
+sequences remain canonical decimal strings.
+
+The frontend does not convert these values to JavaScript
+numbers.
+
+### Read Behavior
+
+The monitoring collection refreshes automatically
+every 15 seconds while its query is active and the
+browser is in the foreground.
+
+Individual monitoring check status refreshes
+automatically every five seconds under the same
+conditions.
+
+Execution history refreshes independently and does
+not use periodic polling.
+
+Historical results are retrieved through bounded,
+cursor-based pagination.
+
+The frontend validates check identity, execution
+identity uniqueness, publication sequence ordering,
+continuation cursor progression, and retained result
+limits across retrieved history pages.
+
+The appliance remains authoritative for effective
+health calculation.
+
+The console does not infer target health from the
+latest execution classification alone.
+
+### Configuration Administration
+
+New checks are created disabled.
+
+Configuration editing preserves the administrative
+enabled state and remains bound to the originally
+reviewed configuration revision.
+
+Polling does not silently replace unsaved form values
+or update the revision associated with an existing
+editing draft.
+
+Concurrent configuration changes block submission
+until the administrator explicitly reviews and loads
+the current configuration.
+
+Enablement, disablement, and deletion require
+explicit confirmation.
+
+Confirmations remain bound to the check identity,
+configuration revision, and administrative enabled
+state reviewed by the administrator.
+
+### Mutation Coordination
+
+Monitoring administrative operations are coordinated
+within the current authenticated application generation.
+
+The coordinator serializes administrative requests
+within that generation.
+
+Failed or uncertain mutations are never automatically
+replayed.
+
+After a mutation attempt, the coordinator retrieves
+authoritative monitoring collection information and,
+where applicable, individual check status.
+
+Further administrative mutations remain blocked when
+authoritative recovery cannot complete.
+
+An uncertain creation additionally requires explicit
+collection review before subsequent monitoring
+mutations are permitted.
+
+This review requirement is session-local and does not
+provide a server-side idempotency guarantee.
+
+### Session and Navigation Isolation
+
+Ordinary application navigation does not cancel a
+session-owned administrative operation.
+
+An operation may complete after the administrator
+leaves its originating page.
+
+Obsolete page instances must not redirect the current
+application following completion.
+
+Logout, authentication replacement, and session
+retirement abort outstanding monitoring operations
+and discard their associated frontend state.
+
+Late responses from retired authentication generations
+must not modify the replacement session's monitoring
+cache or administrative state.
+
+### Security Boundaries
 
 The frontend does not execute infrastructure checks
 directly.
 
+The frontend does not grant outbound network permissions
+or modify the appliance destination policy.
+
+Monitoring configuration remains subject to strict
+appliance validation and transaction-bound administrator
+authorization.
+
 The appliance remains authoritative for monitoring
-configuration, execution results, and health state.
+configuration, execution results, configuration revisions,
+and effective health.
+
+See [Web Management Console](web-console.md) for
+additional frontend architecture and browser behavior.
+
+See [Monitoring Management API](monitoring-api.md) for
+the complete management protocol contract.
 
 ## Testing Requirements
 
@@ -1535,6 +1665,17 @@ Regression testing must verify:
 - Transactional administrative audit recording.
 - Frontend response validation.
 - Integrated appliance monitoring behavior.
+- Frontend configuration draft validation.
+- Monitoring history continuation validation.
+- Revision-bound editing and confirmation enforcement.
+- Uncertain administrative mutation recovery.
+- Prevention of automatic mutation replay.
+- Deleted monitoring query cache cleanup.
+- Authentication generation isolation.
+- Late monitoring response isolation.
+- Administrative operation navigation isolation.
+- Integrated monitoring browser administration.
+- Real scheduler destination policy rejection through the browser.
 
 Tests must use controlled endpoints or isolated network
 environments.

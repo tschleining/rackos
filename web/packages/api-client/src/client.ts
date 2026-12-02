@@ -50,6 +50,29 @@ import {
   timestampMillis,
 } from "./validation";
 
+import type {
+  MonitoringCheckID,
+  MonitoringCheckStatus,
+  MonitoringHistoryQuery,
+  MonitoringHistoryResponse,
+  MonitoringListResponse,
+  MonitoringCheckConfig,
+  MonitoringCreateRequest,
+  MonitoringUpdateRequest,
+  MonitoringRevision,
+} from "./monitoring";
+
+import {
+  isMonitoringCheckID,
+  isMonitoringCheckStatus,
+  isMonitoringHistoryQuery,
+  isMonitoringHistoryResponse,
+  isMonitoringListResponse,
+  isMonitoringCheckConfig,
+  isMonitoringUpdateRequest,
+  isMonitoringRevision,
+} from "./monitoring-validation";
+
 const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_HISTORY_LIMIT = 10;
 const MAX_HISTORY_LIMIT = 25;
@@ -85,7 +108,7 @@ export interface PerformanceHistoryRange {
 type ResponseGuard<T> = (value: unknown, status: number) => value is T;
 
 interface RequestPolicy {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   authentication?: boolean;
   protectedManagement?: boolean;
   body?: string;
@@ -234,6 +257,131 @@ function buildEnrollmentQuery(
   return encoded ? `?${encoded}` : "";
 }
 
+
+const MONITORING_CHECKS_PATH =
+  "/api/v1/monitoring/checks";
+
+function monitoringCheckPath(
+  checkID: MonitoringCheckID,
+): string {
+  if (!isMonitoringCheckID(checkID)) {
+    throw invalidRequest(
+      "Invalid monitoring check ID",
+    );
+  }
+
+  return `${MONITORING_CHECKS_PATH}/${checkID}`;
+}
+
+function buildMonitoringHistoryQuery(
+  query: MonitoringHistoryQuery,
+): string {
+  if (!isMonitoringHistoryQuery(query)) {
+    throw invalidRequest(
+      "Invalid monitoring history query",
+    );
+  }
+
+  const parameters = new URLSearchParams();
+
+  if (query.limit !== undefined) {
+    parameters.set(
+      "limit",
+      String(query.limit),
+    );
+  }
+
+  if (query.cursor !== undefined) {
+    parameters.set(
+      "cursor",
+      query.cursor,
+    );
+  }
+
+  const encoded = parameters.toString();
+
+  return encoded ? `?${encoded}` : "";
+}
+
+
+/**
+ * Capture only the supported configuration fields.
+ *
+ * Do not serialize the caller's original object or
+ * retain a mutable reference during the request.
+ */
+function snapshotMonitoringConfig(
+  config: MonitoringCheckConfig,
+): MonitoringCheckConfig {
+  return {
+    name: config.name,
+    type: config.type,
+
+    address: config.address,
+    port: config.port,
+
+    path: config.path,
+    server_name: config.server_name,
+
+    interval_seconds: config.interval_seconds,
+    timeout_seconds: config.timeout_seconds,
+  };
+}
+
+function monitoringConfigMatches(
+  status: MonitoringCheckStatus,
+  expected: MonitoringCheckConfig,
+): boolean {
+  return (
+    status.name === expected.name &&
+    status.type === expected.type &&
+    status.address === expected.address &&
+    status.port === expected.port &&
+    status.path === expected.path &&
+    status.server_name === expected.server_name &&
+    status.interval_seconds ===
+      expected.interval_seconds &&
+    status.timeout_seconds ===
+      expected.timeout_seconds
+  );
+}
+
+function validateMonitoringRevision(
+  revision: MonitoringRevision,
+): void {
+  if (!isMonitoringRevision(revision)) {
+    throw invalidRequest(
+      "Invalid monitoring configuration revision",
+    );
+  }
+}
+
+/**
+ * A committed mutation either preserves the revision
+ * for an authorized no-op or advances it exactly once.
+ *
+ * Never convert revisions to JavaScript numbers.
+ */
+function validMonitoringMutationRevision(
+  actual: MonitoringRevision,
+  expected: MonitoringRevision,
+): boolean {
+  if (
+    !isMonitoringRevision(actual) ||
+    !isMonitoringRevision(expected)
+  ) {
+    return false;
+  }
+
+  const previous = BigInt(expected);
+  const current = BigInt(actual);
+
+  return (
+    current === previous ||
+    current === previous + 1n
+  );
+}
+
 function isMissingMeasurement(
   error: unknown,
   expectedMessage: string,
@@ -375,7 +523,7 @@ export class RackOSAPIClient {
 
     if (
       (authenticated || protectedManagement) &&
-      method === "POST"
+      method !== "GET"
     ) {
       headers["X-RackOS-CSRF"] = "1";
     }
@@ -727,6 +875,274 @@ export class RackOSAPIClient {
       [200],
       {
         method: "POST",
+        protectedManagement: true,
+      },
+    );
+  }
+
+
+  // Appliance-native monitoring
+
+  listMonitoringChecks(
+    options: RequestOptions = {},
+  ): Promise<MonitoringListResponse> {
+    return this.request(
+      MONITORING_CHECKS_PATH,
+      isMonitoringListResponse,
+      options,
+      [200],
+      {
+        protectedManagement: true,
+      },
+    );
+  }
+
+  async getMonitoringCheck(
+    checkID: MonitoringCheckID,
+    options: RequestOptions = {},
+  ): Promise<MonitoringCheckStatus> {
+    return this.request(
+      monitoringCheckPath(checkID),
+
+      (value): value is MonitoringCheckStatus =>
+        isMonitoringCheckStatus(value) &&
+        value.id === checkID,
+
+      options,
+      [200],
+      {
+        protectedManagement: true,
+      },
+    );
+  }
+
+  async getMonitoringHistory(
+    checkID: MonitoringCheckID,
+    query: MonitoringHistoryQuery = {},
+    options: RequestOptions = {},
+  ): Promise<MonitoringHistoryResponse> {
+    const path =
+      monitoringCheckPath(checkID);
+
+    if (!isMonitoringHistoryQuery(query)) {
+      throw invalidRequest(
+        "Invalid monitoring history query",
+      );
+    }
+
+    // Preserve the requested pagination parameters
+    // throughout the asynchronous request.
+    const requested = { ...query };
+
+    const queryString =
+      buildMonitoringHistoryQuery(requested);
+
+    return this.request(
+      `${path}/history${queryString}`,
+
+      (value): value is MonitoringHistoryResponse =>
+        isMonitoringHistoryResponse(
+          value,
+          checkID,
+          requested,
+        ),
+
+      options,
+      [200],
+      {
+        protectedManagement: true,
+      },
+    );
+  }
+
+
+  async createMonitoringCheck(
+    config: MonitoringCreateRequest,
+    options: RequestOptions = {},
+  ): Promise<MonitoringCheckStatus> {
+    if (!isMonitoringCheckConfig(config)) {
+      throw invalidRequest(
+        "Invalid monitoring configuration",
+      );
+    }
+
+    const requested =
+      snapshotMonitoringConfig(config);
+
+    return this.request(
+      MONITORING_CHECKS_PATH,
+
+      (value): value is MonitoringCheckStatus =>
+        isMonitoringCheckStatus(value) &&
+        value.revision === "1" &&
+        !value.enabled &&
+        value.state === "disabled" &&
+        value.latest_result === null &&
+        monitoringConfigMatches(
+          value,
+          requested,
+        ),
+
+      options,
+      [201],
+      {
+        method: "POST",
+        protectedManagement: true,
+        body: JSON.stringify(requested),
+      },
+    );
+  }
+
+  async updateMonitoringCheck(
+    checkID: MonitoringCheckID,
+    request: MonitoringUpdateRequest,
+    options: RequestOptions = {},
+  ): Promise<MonitoringCheckStatus> {
+    const path =
+      monitoringCheckPath(checkID);
+
+    if (!isMonitoringUpdateRequest(request)) {
+      throw invalidRequest(
+        "Invalid monitoring configuration replacement",
+      );
+    }
+
+    const config =
+      snapshotMonitoringConfig(request);
+
+    const expectedRevision =
+      request.expected_revision;
+
+    return this.request(
+      path,
+
+      (value): value is MonitoringCheckStatus =>
+        isMonitoringCheckStatus(value) &&
+        value.id === checkID &&
+        validMonitoringMutationRevision(
+          value.revision,
+          expectedRevision,
+        ) &&
+        monitoringConfigMatches(value, config) &&
+        (
+          value.revision === expectedRevision ||
+          value.latest_result === null
+        ),
+
+      options,
+      [200],
+      {
+        method: "PUT",
+        protectedManagement: true,
+
+        body: JSON.stringify({
+          ...config,
+          expected_revision: expectedRevision,
+        }),
+      },
+    );
+  }
+
+  enableMonitoringCheck(
+    checkID: MonitoringCheckID,
+    expectedRevision: MonitoringRevision,
+    options: RequestOptions = {},
+  ): Promise<MonitoringCheckStatus> {
+    return this.setMonitoringCheckEnabled(
+      checkID,
+      expectedRevision,
+      true,
+      options,
+    );
+  }
+
+  disableMonitoringCheck(
+    checkID: MonitoringCheckID,
+    expectedRevision: MonitoringRevision,
+    options: RequestOptions = {},
+  ): Promise<MonitoringCheckStatus> {
+    return this.setMonitoringCheckEnabled(
+      checkID,
+      expectedRevision,
+      false,
+      options,
+    );
+  }
+
+  private async setMonitoringCheckEnabled(
+    checkID: MonitoringCheckID,
+    expectedRevision: MonitoringRevision,
+    enabled: boolean,
+    options: RequestOptions,
+  ): Promise<MonitoringCheckStatus> {
+    const path =
+      monitoringCheckPath(checkID);
+
+    validateMonitoringRevision(
+      expectedRevision,
+    );
+
+    const action =
+      enabled ? "enable" : "disable";
+
+    return this.request(
+      `${path}/${action}`,
+
+      (value): value is MonitoringCheckStatus =>
+        isMonitoringCheckStatus(value) &&
+        value.id === checkID &&
+        value.enabled === enabled &&
+        validMonitoringMutationRevision(
+          value.revision,
+          expectedRevision,
+        ) &&
+        (
+          value.revision === expectedRevision ||
+          value.latest_result === null
+        ),
+
+      options,
+      [200],
+      {
+        method: "POST",
+        protectedManagement: true,
+
+        body: JSON.stringify({
+          expected_revision: expectedRevision,
+        }),
+      },
+    );
+  }
+
+  async deleteMonitoringCheck(
+    checkID: MonitoringCheckID,
+    expectedRevision: MonitoringRevision,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    const path =
+      monitoringCheckPath(checkID);
+
+    validateMonitoringRevision(
+      expectedRevision,
+    );
+
+    const parameters = new URLSearchParams();
+
+    parameters.set(
+      "expected_revision",
+      expectedRevision,
+    );
+
+    await this.request(
+      `${path}?${parameters.toString()}`,
+
+      (value): value is undefined =>
+        value === undefined,
+
+      options,
+      [204],
+      {
+        method: "DELETE",
         protectedManagement: true,
       },
     );
