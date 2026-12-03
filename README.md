@@ -303,7 +303,7 @@ Development roadmap
 - [x] Integrate native monitoring with the appliance lifecycle
 - [x] Integrate native monitoring with the management API
 - [x] Integrate native monitoring with the web console
-- [ ] Implement the first Proxmox connector
+- [x] Implement the first Proxmox connector
 - [ ] Package Linux and Windows agents
 - [ ] Produce reproducible firmware and test the production update flow
 - [ ] Publish documented plugin contracts and example integrations
