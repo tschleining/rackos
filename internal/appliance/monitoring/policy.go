@@ -1,13 +1,13 @@
 package monitoring
 
 import (
-	"encoding/binary"
 	"errors"
-	"net"
 	"net/netip"
+
+	"github.com/tschleining/rackos/internal/appliance/outbound"
 )
 
-const MaxAllowedNetworks = 64
+const MaxAllowedNetworks = outbound.MaxAllowedNetworks
 
 var (
 	ErrInvalidNetworkPolicy = errors.New(
@@ -23,221 +23,111 @@ var (
 	)
 )
 
-var privateNetworks = [...]netip.Prefix{
-	netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.168.0.0/16"),
-}
-
 // DestinationPolicy defines permitted monitoring
 // destination networks.
 //
-// The zero value denies every destination.
+// The shared outbound implementation owns network
+// validation and destination authorization.
 //
-// Its network configuration is immutable after
-// construction.
+// Monitoring retains its existing public contract
+// and error classifications.
+//
+// The zero value denies all destinations.
 type DestinationPolicy struct {
-	networks []netip.Prefix
+	shared outbound.DestinationPolicy
 }
 
 // NewDestinationPolicy validates and copies the
-// permitted network configuration.
+// permitted monitoring network configuration.
 //
-// Empty configurations are valid but deny all
-// outbound monitoring connections.
+// Monitoring authorization remains independent
+// of connector authorization.
 func NewDestinationPolicy(
 	values []string,
 ) (DestinationPolicy, error) {
-	if len(values) > MaxAllowedNetworks {
-		return DestinationPolicy{}, ErrInvalidNetworkPolicy
-	}
-
-	networks := make(
-		[]netip.Prefix,
-		0,
-		len(values),
+	policy, err := outbound.NewDestinationPolicy(
+		values,
 	)
 
-	for _, value := range values {
-		prefix, err := netip.ParsePrefix(value)
-
-		if err != nil ||
-			!prefix.Addr().Is4() ||
-			prefix != prefix.Masked() ||
-			prefix.String() != value ||
-			!privateNetwork(prefix) {
-			return DestinationPolicy{}, ErrInvalidNetworkPolicy
-		}
-
-		for _, existing := range networks {
-			if existing.Overlaps(prefix) {
-				return DestinationPolicy{}, ErrInvalidNetworkPolicy
-			}
-		}
-
-		networks = append(networks, prefix)
+	if err != nil {
+		return DestinationPolicy{},
+			ErrInvalidNetworkPolicy
 	}
 
 	return DestinationPolicy{
-		networks: networks,
+		shared: policy,
 	}, nil
 }
 
-func privateNetwork(prefix netip.Prefix) bool {
-	for _, allowed := range privateNetworks {
-		if prefix.Bits() >= allowed.Bits() &&
-			allowed.Contains(prefix.Addr()) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// Authorize verifies that the destination satisfies
-// the configured network policy and is not owned by
-// an appliance network interface.
-//
-// Local interface information is refreshed on every
-// authorization attempt.
-//
-// Callers must repeat authorization immediately
-// before establishing an outbound connection.
+// Authorize verifies destination authorization
+// using current operating system interfaces.
 func (p DestinationPolicy) Authorize(
 	address netip.Addr,
 ) error {
-	return p.authorize(
-		address,
-		systemInterfacePrefixes,
+	return normalizePolicyError(
+		p.shared.Authorize(address),
 	)
 }
 
+// authorize preserves the existing internal
+// monitoring interface loader seam.
 func (p DestinationPolicy) authorize(
 	address netip.Addr,
 	loadInterfaces func() ([]netip.Prefix, error),
 ) error {
-	if !address.Is4() || !address.IsPrivate() {
-		return ErrDestinationDenied
-	}
-
-	permitted := false
-
-	for _, prefix := range p.networks {
-		if !prefix.Contains(address) {
-			continue
-		}
-
-		if networkBoundary(prefix, address) {
-			return ErrDestinationDenied
-		}
-
-		permitted = true
-		break
-	}
-
-	if !permitted {
-		return ErrDestinationDenied
-	}
-
-	if loadInterfaces == nil {
-		return ErrInterfaceStateUnavailable
-	}
-
-	interfaces, err := loadInterfaces()
-
-	if err != nil {
-		return ErrInterfaceStateUnavailable
-	}
-
-	hasIPv4 := false
-
-	for _, prefix := range interfaces {
-		if !prefix.IsValid() ||
-			prefix.Addr().Is4In6() {
-			return ErrInterfaceStateUnavailable
-		}
-
-		if !prefix.Addr().Is4() {
-			continue
-		}
-
-		hasIPv4 = true
-
-		if prefix.Addr() == address ||
-			networkBoundary(prefix, address) {
-			return ErrDestinationDenied
-		}
-	}
-
-	if !hasIPv4 {
-		return ErrInterfaceStateUnavailable
-	}
-
-	return nil
-}
-
-// networkBoundary identifies network and broadcast
-// addresses for conventional IPv4 subnets.
-//
-// /31 point-to-point networks and /32 host routes
-// do not have conventional broadcast addresses.
-func networkBoundary(
-	prefix netip.Prefix,
-	address netip.Addr,
-) bool {
-	if !prefix.IsValid() ||
-		!prefix.Addr().Is4() ||
-		prefix.Bits() >= 31 ||
-		!prefix.Contains(address) {
-		return false
-	}
-
-	network := prefix.Masked().Addr().As4()
-	target := address.As4()
-
-	first := binary.BigEndian.Uint32(network[:])
-	current := binary.BigEndian.Uint32(target[:])
-
-	hostMask := ^uint32(0) >> uint(prefix.Bits())
-	last := first | hostMask
-
-	return current == first || current == last
-}
-
-// systemInterfacePrefixes obtains a fresh snapshot
-// of appliance interface addresses and network masks.
-//
-// Host bits must be preserved so appliance-owned
-// addresses can be identified independently of the
-// subnet boundaries.
-func systemInterfacePrefixes() ([]netip.Prefix, error) {
-	addresses, err := net.InterfaceAddrs()
-
-	if err != nil {
-		return nil, ErrInterfaceStateUnavailable
-	}
-
-	prefixes := make(
-		[]netip.Prefix,
-		0,
-		len(addresses),
+	return normalizePolicyError(
+		p.shared.AuthorizeWithInterfaces(
+			address,
+			loadInterfaces,
+		),
 	)
+}
 
-	for _, address := range addresses {
-		if address == nil {
-			return nil, ErrInterfaceStateUnavailable
-		}
+// systemInterfacePrefixes preserves the existing
+// protected monitoring dialer dependency.
+func systemInterfacePrefixes() (
+	[]netip.Prefix,
+	error,
+) {
+	prefixes, err :=
+		outbound.SystemInterfacePrefixes()
 
-		prefix, err := netip.ParsePrefix(
-			address.String(),
-		)
-
-		if err != nil || prefix.Addr().Is4In6() {
-			return nil, ErrInterfaceStateUnavailable
-		}
-
-		prefixes = append(prefixes, prefix)
+	if err != nil {
+		return nil, normalizePolicyError(err)
 	}
 
 	return prefixes, nil
+}
+
+// normalizePolicyError preserves monitoring's
+// established diagnostic categories.
+//
+// Shared implementation errors must not change
+// existing monitoring error contracts.
+func normalizePolicyError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+
+	case errors.Is(
+		err,
+		outbound.ErrInvalidNetworkPolicy,
+	):
+		return ErrInvalidNetworkPolicy
+
+	case errors.Is(
+		err,
+		outbound.ErrDestinationDenied,
+	):
+		return ErrDestinationDenied
+
+	case errors.Is(
+		err,
+		outbound.ErrInterfaceStateUnavailable,
+	):
+		return ErrInterfaceStateUnavailable
+
+	default:
+		return ErrInterfaceStateUnavailable
+	}
 }

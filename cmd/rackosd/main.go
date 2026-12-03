@@ -15,6 +15,8 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/admin"
 	"github.com/tschleining/rackos/internal/appliance/agentservice"
 	"github.com/tschleining/rackos/internal/appliance/config"
+	"github.com/tschleining/rackos/internal/appliance/connectors"
+	"github.com/tschleining/rackos/internal/appliance/connectors/proxmox"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
 	"github.com/tschleining/rackos/internal/appliance/enrollment"
@@ -85,6 +87,14 @@ func run(
 	if err != nil {
 		return fmt.Errorf(
 			"validate monitoring configuration: %w",
+			err,
+		)
+	}
+
+	connectorPolicy, err := cfg.ConnectorDestinationPolicy()
+	if err != nil {
+		return fmt.Errorf(
+			"validate connector configuration: %w",
 			err,
 		)
 	}
@@ -270,6 +280,37 @@ func run(
 		monitoring.SchedulerReconcileInterval.String(),
 		"destination_networks_configured",
 		cfg.MonitoringAllowedNetworks != "",
+	)
+
+	connectorRepository := connectors.NewRepository(db)
+
+	connectorKeyRepository :=
+		connectors.NewCredentialKeyRepository(db)
+
+	proxmoxCollector := proxmox.NewPersistentCollector(
+		connectorPolicy,
+		connectorKeyRepository,
+	)
+
+	connectorRunner := connectors.NewCollectionRunner(
+		connectorRepository,
+		proxmoxCollector,
+	)
+
+	connectorScheduler := connectors.NewScheduler(
+		connectorRepository,
+		connectorRunner,
+		logger,
+	)
+
+	logger.Info(
+		"Appliance connector service initialized",
+		"maximum_concurrent_executions",
+		connectors.DefaultCollectionWorkers,
+		"reconcile_interval",
+		connectors.DefaultReconciliationInterval.String(),
+		"destination_networks_configured",
+		cfg.ConnectorAllowedNetworks != "",
 	)
 
 	enrollmentRepository := enrollment.NewAdministrativeRepository(
@@ -490,6 +531,24 @@ func run(
 		"Appliance monitoring service started",
 	)
 
+	// Start connector scheduling only after appliance
+	// initialization and network listener setup have
+	// completed successfully.
+	connectorLifecycle := startConnectorService(
+		ctx,
+		connectorScheduler.Run,
+		logger,
+	)
+
+	// Always cancel and join connector execution before
+	// the deferred database closure, including unexpected
+	// appliance exit paths.
+	defer connectorLifecycle.stop()
+
+	logger.Info(
+		"Appliance connector service started",
+	)
+
 	type serverResult struct {
 		name string
 		err  error
@@ -552,17 +611,29 @@ func run(
 		}
 
 	case <-monitoringDone:
-		// Monitoring termination initiates coordinated
-		// appliance shutdown.
-		//
-		// Its final error is collected after all
-		// services have been stopped.
+	// Monitoring termination initiates coordinated
+	// appliance shutdown.
+	//
+	// Its final error is collected after all
+	// services have been stopped.
+
+	case <-connectorLifecycle.done:
+	// Unexpected connector scheduler termination
+	// initiates coordinated appliance shutdown.
+	//
+	// Its final error is collected after all
+	// services have been stopped.
 
 	case <-ctx.Done():
 	}
 
 	logger.Info("Shutting down RackOS appliance")
 	cancelSessionMaintenance()
+
+	// Cancel connector execution even when shutdown
+	// originates from another appliance service rather
+	// than the parent context.
+	connectorLifecycle.cancel()
 
 	// Cancel monitoring even when shutdown originates
 	// from a network server failure rather than the
@@ -638,11 +709,23 @@ func run(
 		"Appliance monitoring service stopped",
 	)
 
-	// Preserve both network server failures and
-	// unexpected monitoring termination.
+	// Connector execution retains ownership until
+	// all collection workers have returned.
+	//
+	// Wait for completion before permitting the
+	// deferred SQLite database closure.
+	connectorLifecycle.stop()
+
+	logger.Info(
+		"Appliance connector service stopped",
+	)
+
+	// Preserve network server failures and unexpected
+	// background service termination.
 	runErr = errors.Join(
 		runErr,
 		monitoringRunErr,
+		connectorLifecycle.err,
 	)
 
 	if runErr != nil {

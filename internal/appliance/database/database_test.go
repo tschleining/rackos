@@ -238,3 +238,55 @@ func openRawExistingTestDatabase(
 		filepath.Join(dir, Filename),
 	)
 }
+func TestDatabaseDurableSynchronization(t *testing.T) {
+	ctx := context.Background()
+
+	dir := t.TempDir()
+
+	db, err := Open(ctx, dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertDurable := func(db *sql.DB) {
+		t.Helper()
+
+		var synchronous int
+		var journalMode string
+
+		if err := db.QueryRowContext(
+			ctx,
+			"PRAGMA synchronous",
+		).Scan(&synchronous); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := db.QueryRowContext(
+			ctx,
+			"PRAGMA journal_mode",
+		).Scan(&journalMode); err != nil {
+			t.Fatal(err)
+		}
+
+		if synchronous < 2 || journalMode != "wal" {
+			t.Fatal("database durability configuration is insufficient")
+		}
+	}
+
+	assertDurable(db)
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = OpenExisting(ctx, dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer db.Close()
+
+	assertDurable(db)
+}

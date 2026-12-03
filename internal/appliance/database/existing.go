@@ -63,6 +63,7 @@ func OpenExisting(
 
 	params.Add("_pragma", "busy_timeout(5000)")
 	params.Add("_pragma", "foreign_keys(1)")
+	params.Add("_pragma", "synchronous(FULL)")
 
 	uri.RawQuery = params.Encode()
 

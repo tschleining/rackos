@@ -26,6 +26,7 @@ type Config struct {
 	PerformanceRetention retention.Policy
 
 	MonitoringAllowedNetworks string
+	ConnectorAllowedNetworks  string
 }
 
 func Default() Config {
@@ -37,6 +38,7 @@ func Default() Config {
 		ManagementTLS:             true,
 		PerformanceRetention:      retention.DefaultPolicy(),
 		MonitoringAllowedNetworks: "",
+		ConnectorAllowedNetworks:  "",
 	}
 }
 
@@ -131,6 +133,16 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	if _, err := cfg.MonitoringDestinationPolicy(); err != nil {
+		return Config{}, err
+	}
+
+	if value, exists := lookup(
+		connectorAllowedNetworksKey,
+	); exists {
+		cfg.ConnectorAllowedNetworks = value
+	}
+
+	if _, err := cfg.ConnectorDestinationPolicy(); err != nil {
 		return Config{}, err
 	}
 

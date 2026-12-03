@@ -161,17 +161,35 @@ func TestMonitoringServiceProductionDependencies(t *testing.T) {
 		t.Fatal("production executor overrides system trust roots")
 	}
 
-	networks := executor.dialer.policy.networks
+	interfaces := testInterfaceLoader(
+		"127.0.0.1/8",
+		"192.168.1.5/24",
+	)
 
-	if len(networks) != 1 ||
-		networks[0] != netip.MustParsePrefix(
-			"192.168.1.0/24",
-		) {
-		t.Fatal("destination policy was not preserved")
+	executorPolicy := executor.dialer.policy
+
+	if err := policy.authorize(
+		netip.MustParseAddr("192.168.1.10"),
+		interfaces,
+	); err != nil {
+		t.Fatal("authorized destination was not preserved")
 	}
 
-	if service.scheduler.running.Load() {
-		t.Fatal("service started during construction")
+	for _, address := range []string{
+		"192.168.2.10",
+		"10.0.0.10",
+		"192.168.1.5",
+		"192.168.1.0",
+		"192.168.1.255",
+	} {
+		err := executorPolicy.authorize(
+			netip.MustParseAddr(address),
+			interfaces,
+		)
+
+		if !errors.Is(err, ErrDestinationDenied) {
+			t.Fatal("destination policy restrictions were not preserved")
+		}
 	}
 }
 

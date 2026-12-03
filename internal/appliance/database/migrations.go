@@ -294,6 +294,18 @@ var migrations = []string{
 
 	// Migration 014: Monitoring administration audit events.
 	migration014MonitoringAudit,
+
+	// Migration 015: Native platform connectors and protected credentials.
+	migration015Connectors,
+
+	// Migration 016: Native platform collection results and snapshots.
+	migration016ConnectorCollections,
+
+	// Migration 017: Persistent connector key initialization.
+	migration017ConnectorKeyInitialization,
+
+	// Migration 018: Connector administration audit events.
+	migration018ConnectorAudit,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

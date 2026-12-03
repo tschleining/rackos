@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tschleining/rackos/internal/appliance/outbound"
 )
 
 func testProtectedDialer(
@@ -629,5 +631,105 @@ func TestNormalizeDialErrorWrapped(t *testing.T) {
 
 	if got.Error() != "monitoring connection refused" {
 		t.Fatal("raw diagnostic was exposed")
+	}
+}
+
+func TestSharedDialErrorCompatibility(t *testing.T) {
+	tests := []struct {
+		name   string
+		shared error
+		want   error
+	}{
+		{
+			"nil",
+			nil,
+			nil,
+		},
+		{
+			"cancelled",
+			context.Canceled,
+			context.Canceled,
+		},
+		{
+			"deadline exceeded",
+			context.DeadlineExceeded,
+			context.DeadlineExceeded,
+		},
+		{
+			"invalid target",
+			outbound.ErrInvalidDialTarget,
+			ErrInvalidDialTarget,
+		},
+		{
+			"destination denied",
+			outbound.ErrDestinationDenied,
+			ErrDestinationDenied,
+		},
+		{
+			"interface unavailable",
+			outbound.ErrInterfaceStateUnavailable,
+			ErrInterfaceStateUnavailable,
+		},
+		{
+			"connection refused",
+			outbound.ErrDialRefused,
+			ErrDialRefused,
+		},
+		{
+			"network failure",
+			outbound.ErrDialNetworkFailure,
+			ErrDialNetworkFailure,
+		},
+		{
+			"internal failure",
+			outbound.ErrDialInternalFailure,
+			ErrDialInternalFailure,
+		},
+		{
+			"unexpected diagnostic",
+			errors.New("synthetic sensitive diagnostic"),
+			ErrDialInternalFailure,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := normalizeSharedDialError(
+				tt.shared,
+			)
+
+			if got != tt.want {
+				t.Fatalf(
+					"expected %v, got %v",
+					tt.want,
+					got,
+				)
+			}
+		})
+	}
+}
+
+func TestSharedDialTimeoutCompatibility(t *testing.T) {
+	if outbound.MaxDialTimeout != MaxTimeout {
+		t.Fatal(
+			"shared dialer changed monitoring connection timeout",
+		)
+	}
+}
+
+func TestSharedDialErrorSanitization(t *testing.T) {
+	raw := fmt.Errorf(
+		"synthetic sensitive network diagnostic: %w",
+		outbound.ErrDialRefused,
+	)
+
+	err := normalizeSharedDialError(raw)
+
+	if err != ErrDialRefused {
+		t.Fatal("monitoring error identity changed")
+	}
+
+	if err.Error() != "monitoring connection refused" {
+		t.Fatal("raw network diagnostic was exposed")
 	}
 }
