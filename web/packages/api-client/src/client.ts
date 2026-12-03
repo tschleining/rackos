@@ -73,6 +73,31 @@ import {
   isMonitoringRevision,
 } from "./monitoring-validation";
 
+import type {
+  ConnectorID,
+  ConnectorRevision,
+  ConnectorConfig,
+  ConnectorCreateRequest,
+  ConnectorUpdateRequest,
+  ConnectorCredentialRequest,
+  ConnectorConfiguration,
+  ConnectorListResponse,
+  ConnectorObservation,
+  ConnectorHistoryResponse,
+} from "./connectors";
+
+import {
+  isConnectorID,
+  isConnectorRevision,
+  isConnectorConfig,
+  isConnectorUpdateRequest,
+  isConnectorCredentialRequest,
+  isConnectorConfiguration,
+  isConnectorListResponse,
+  isConnectorObservation,
+  isConnectorHistoryResponse,
+} from "./connector-validation";
+
 const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_HISTORY_LIMIT = 10;
 const MAX_HISTORY_LIMIT = 25;
@@ -411,6 +436,70 @@ function notifyManagementUnauthorized(
   } catch {
     // Preserve the original HTTP failure.
   }
+}
+
+const CONNECTORS_PATH = "/api/v1/connectors";
+
+function connectorPath(
+  id: ConnectorID,
+): string {
+  if (!isConnectorID(id)) {
+    throw invalidRequest("Invalid connector ID");
+  }
+
+  return `${CONNECTORS_PATH}/${id}`;
+}
+
+function validateConnectorRevision(
+  revision: ConnectorRevision,
+): void {
+  if (!isConnectorRevision(revision)) {
+    throw invalidRequest(
+      "Invalid connector configuration revision",
+    );
+  }
+}
+
+function snapshotConnectorConfig(
+  config: ConnectorConfig,
+): ConnectorConfig {
+  return {
+    name: config.name,
+    type: config.type,
+    address: config.address,
+    port: config.port,
+    server_name: config.server_name,
+    interval_seconds: config.interval_seconds,
+    timeout_seconds: config.timeout_seconds,
+  };
+}
+
+function connectorConfigMatches(
+  actual: ConnectorConfiguration,
+  expected: ConnectorConfig,
+): boolean {
+  return (
+    actual.name === expected.name &&
+    actual.type === expected.type &&
+    actual.address === expected.address &&
+    actual.port === expected.port &&
+    actual.server_name === expected.server_name &&
+    actual.interval_seconds === expected.interval_seconds &&
+    actual.timeout_seconds === expected.timeout_seconds
+  );
+}
+
+function validConnectorMutationRevision(
+  actual: ConnectorRevision,
+  expected: ConnectorRevision,
+): boolean {
+  const previous = BigInt(expected);
+  const current = BigInt(actual);
+
+  return (
+    current === previous ||
+    current === previous + 1n
+  );
 }
 
 /**
@@ -1135,6 +1224,291 @@ export class RackOSAPIClient {
 
     await this.request(
       `${path}?${parameters.toString()}`,
+
+      (value): value is undefined =>
+        value === undefined,
+
+      options,
+      [204],
+      {
+        method: "DELETE",
+        protectedManagement: true,
+      },
+    );
+  }
+
+    // Appliance-native connectors
+
+  listConnectors(
+    options: RequestOptions = {},
+  ): Promise<ConnectorListResponse> {
+    return this.request(
+      CONNECTORS_PATH,
+      isConnectorListResponse,
+      options,
+      [200],
+      { protectedManagement: true },
+    );
+  }
+
+  async getConnector(
+    id: ConnectorID,
+    options: RequestOptions = {},
+  ): Promise<ConnectorObservation> {
+    return this.request(
+      connectorPath(id),
+
+      (value): value is ConnectorObservation =>
+        isConnectorObservation(value) &&
+        value.id === id,
+
+      options,
+      [200],
+      { protectedManagement: true },
+    );
+  }
+
+  async getConnectorHistory(
+    id: ConnectorID,
+    options: RequestOptions = {},
+  ): Promise<ConnectorHistoryResponse> {
+    return this.request(
+      `${connectorPath(id)}/history`,
+
+      (value): value is ConnectorHistoryResponse =>
+        isConnectorHistoryResponse(value, id),
+
+      options,
+      [200],
+      { protectedManagement: true },
+    );
+  }
+
+  async createConnector(
+    request: ConnectorCreateRequest,
+    options: RequestOptions = {},
+  ): Promise<ConnectorConfiguration> {
+    if (!isConnectorConfig(request)) {
+      throw invalidRequest(
+        "Invalid connector configuration",
+      );
+    }
+
+    const config = snapshotConnectorConfig(request);
+
+    return this.request(
+      CONNECTORS_PATH,
+
+      (value): value is ConnectorConfiguration =>
+        isConnectorConfiguration(value) &&
+        value.revision === "1" &&
+        value.credential_generation === "0" &&
+        !value.credentials_provisioned &&
+        !value.enabled &&
+        connectorConfigMatches(value, config),
+
+      options,
+      [201],
+      {
+        method: "POST",
+        protectedManagement: true,
+        body: JSON.stringify(config),
+      },
+    );
+  }
+
+  async updateConnector(
+    id: ConnectorID,
+    request: ConnectorUpdateRequest,
+    options: RequestOptions = {},
+  ): Promise<ConnectorConfiguration> {
+    const path = connectorPath(id);
+
+    if (!isConnectorUpdateRequest(request)) {
+      throw invalidRequest(
+        "Invalid connector configuration replacement",
+      );
+    }
+
+    const config = snapshotConnectorConfig(request);
+    const revision = request.expected_revision;
+
+    return this.request(
+      path,
+
+      (value): value is ConnectorConfiguration =>
+        isConnectorConfiguration(value) &&
+        value.id === id &&
+        validConnectorMutationRevision(
+          value.revision,
+          revision,
+        ) &&
+        connectorConfigMatches(value, config),
+
+      options,
+      [200],
+      {
+        method: "PUT",
+        protectedManagement: true,
+
+        body: JSON.stringify({
+          ...config,
+          expected_revision: revision,
+        }),
+      },
+    );
+  }
+
+  enableConnector(
+    id: ConnectorID,
+    revision: ConnectorRevision,
+    options: RequestOptions = {},
+  ): Promise<ConnectorConfiguration> {
+    return this.setConnectorEnabled(
+      id,
+      revision,
+      true,
+      options,
+    );
+  }
+
+  disableConnector(
+    id: ConnectorID,
+    revision: ConnectorRevision,
+    options: RequestOptions = {},
+  ): Promise<ConnectorConfiguration> {
+    return this.setConnectorEnabled(
+      id,
+      revision,
+      false,
+      options,
+    );
+  }
+
+  private async setConnectorEnabled(
+    id: ConnectorID,
+    revision: ConnectorRevision,
+    enabled: boolean,
+    options: RequestOptions,
+  ): Promise<ConnectorConfiguration> {
+    const path = connectorPath(id);
+
+    validateConnectorRevision(revision);
+
+    return this.request(
+      `${path}/${enabled ? "enable" : "disable"}`,
+
+      (value): value is ConnectorConfiguration =>
+        isConnectorConfiguration(value) &&
+        value.id === id &&
+        value.enabled === enabled &&
+        validConnectorMutationRevision(
+          value.revision,
+          revision,
+        ),
+
+      options,
+      [200],
+      {
+        method: "POST",
+        protectedManagement: true,
+
+        body: JSON.stringify({
+          expected_revision: revision,
+        }),
+      },
+    );
+  }
+
+  async replaceConnectorCredentials(
+    id: ConnectorID,
+    request: ConnectorCredentialRequest,
+    options: RequestOptions = {},
+  ): Promise<ConnectorConfiguration> {
+    const path = connectorPath(id);
+
+    if (!isConnectorCredentialRequest(request)) {
+      throw invalidRequest(
+        "Invalid connector credential replacement",
+      );
+    }
+
+    const config = snapshotConnectorConfig(request);
+    const revision = request.expected_revision;
+
+    return this.request(
+      `${path}/credentials`,
+
+      (value): value is ConnectorConfiguration =>
+        isConnectorConfiguration(value) &&
+        value.id === id &&
+        BigInt(value.revision) === BigInt(revision) + 1n &&
+        value.credentials_provisioned &&
+        !value.enabled &&
+        connectorConfigMatches(value, config),
+
+      options,
+      [200],
+      {
+        method: "PUT",
+        protectedManagement: true,
+
+        body: JSON.stringify({
+          ...config,
+          expected_revision: revision,
+
+          token_id: request.token_id,
+          token_secret: request.token_secret,
+
+          trust_mode: request.trust_mode,
+          ca_bundle: request.ca_bundle,
+        }),
+      },
+    );
+  }
+
+  async removeConnectorCredentials(
+    id: ConnectorID,
+    revision: ConnectorRevision,
+    options: RequestOptions = {},
+  ): Promise<ConnectorConfiguration> {
+    const path = connectorPath(id);
+
+    validateConnectorRevision(revision);
+
+    return this.request(
+      `${path}/credentials?expected_revision=${revision}`,
+
+      (value): value is ConnectorConfiguration =>
+        isConnectorConfiguration(value) &&
+        value.id === id &&
+        !value.credentials_provisioned &&
+        !value.enabled &&
+        validConnectorMutationRevision(
+          value.revision,
+          revision,
+        ),
+
+      options,
+      [200],
+      {
+        method: "DELETE",
+        protectedManagement: true,
+      },
+    );
+  }
+
+  async deleteConnector(
+    id: ConnectorID,
+    revision: ConnectorRevision,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    const path = connectorPath(id);
+
+    validateConnectorRevision(revision);
+
+    await this.request(
+      `${path}?expected_revision=${revision}`,
 
       (value): value is undefined =>
         value === undefined,

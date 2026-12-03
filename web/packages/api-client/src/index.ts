@@ -44,3 +44,25 @@ export {
   DEFAULT_MONITORING_HISTORY_LIMIT,
   MAX_MONITORING_HISTORY_LIMIT,
 } from "./monitoring-validation";
+
+export type * from "./connectors";
+
+export {
+  isConnectorID,
+  isConnectorRevision,
+  isConnectorAddress,
+  isConnectorConfig,
+  isConnectorUpdateRequest,
+  isConnectorCredentialRequest,
+  isConnectorConfiguration,
+  isConnectorListResponse,
+  isConnectorCollection,
+  isConnectorHistoryResponse,
+  isConnectorResource,
+  isConnectorSnapshot,
+  isConnectorObservation,
+  MAX_CONNECTORS,
+  MAX_CONNECTOR_HISTORY,
+  MAX_CONNECTOR_RESOURCES,
+  MAX_CONNECTOR_CA_BYTES,
+} from "./connector-validation";
