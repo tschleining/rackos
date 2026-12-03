@@ -44,6 +44,20 @@ func readMonitoringMutationBody(
 	w http.ResponseWriter,
 	r *http.Request,
 ) ([]byte, error) {
+	return readBoundedMutationBody(
+		w,
+		r,
+		maxMonitoringRequestBytes,
+	)
+}
+
+// readBoundedMutationBody applies the shared JSON
+// HTTP request boundary with a caller-supplied limit.
+func readBoundedMutationBody(
+	w http.ResponseWriter,
+	r *http.Request,
+	maxBytes int,
+) ([]byte, error) {
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return nil, errInvalidMonitoringRequest
 	}
@@ -100,13 +114,15 @@ func readMonitoringMutationBody(
 	body := http.MaxBytesReader(
 		w,
 		r.Body,
-		int64(maxMonitoringRequestBytes),
+		int64(maxBytes),
 	)
 	defer body.Close()
 
 	payload, err := io.ReadAll(body)
 
 	if err != nil {
+		clear(payload)
+
 		var sizeErr *http.MaxBytesError
 
 		if errors.As(err, &sizeErr) {
@@ -117,6 +133,8 @@ func readMonitoringMutationBody(
 	}
 
 	if !utf8.Valid(payload) {
+		clear(payload)
+
 		return nil, errInvalidMonitoringRequest
 	}
 
@@ -133,7 +151,35 @@ func parseMonitoringMutationObject(
 	payload []byte,
 	required []string,
 ) (map[string]json.RawMessage, error) {
-	if len(payload) > maxMonitoringRequestBytes {
+	return parseBoundedMutationObject(
+		payload,
+		required,
+		maxMonitoringRequestBytes,
+	)
+}
+
+// clearMutationObjectFields clears mutable JSON
+// field buffers owned by the caller.
+func clearMutationObjectFields(
+	fields map[string]json.RawMessage,
+) {
+	for name, raw := range fields {
+		clear(raw)
+		delete(fields, name)
+	}
+}
+
+// parseBoundedMutationObject accepts exactly one
+// JSON object with a complete canonical field set.
+//
+// Mutable field buffers are cleared on failure.
+// Ownership transfers to the caller on success.
+func parseBoundedMutationObject(
+	payload []byte,
+	required []string,
+	maxBytes int,
+) (map[string]json.RawMessage, error) {
+	if len(payload) > maxBytes {
 		return nil, errMonitoringRequestTooLarge
 	}
 
@@ -165,6 +211,14 @@ func parseMonitoringMutationObject(
 		len(required),
 	)
 
+	success := false
+
+	defer func() {
+		if !success {
+			clearMutationObjectFields(fields)
+		}
+	}()
+
 	for decoder.More() {
 		keyStart := decoder.InputOffset()
 
@@ -186,9 +240,6 @@ func parseMonitoringMutationObject(
 			return nil, errInvalidMonitoringRequest
 		}
 
-		// Token decoding normalizes escaped JSON keys.
-		// Compare their original representation against
-		// the exact expected field spelling.
 		keyEnd := decoder.InputOffset()
 
 		rawKey := bytes.TrimSpace(
@@ -208,6 +259,8 @@ func parseMonitoringMutationObject(
 		var raw json.RawMessage
 
 		if err := decoder.Decode(&raw); err != nil {
+			clear(raw)
+
 			return nil, errInvalidMonitoringRequest
 		}
 
@@ -215,6 +268,8 @@ func parseMonitoringMutationObject(
 			bytes.TrimSpace(raw),
 			[]byte("null"),
 		) {
+			clear(raw)
+
 			return nil, errInvalidMonitoringRequest
 		}
 
@@ -227,8 +282,6 @@ func parseMonitoringMutationObject(
 		return nil, errInvalidMonitoringRequest
 	}
 
-	// Reject additional JSON documents and trailing
-	// non-whitespace data.
 	if _, err := decoder.Token(); err != io.EOF {
 		return nil, errInvalidMonitoringRequest
 	}
@@ -236,6 +289,8 @@ func parseMonitoringMutationObject(
 	if len(fields) != len(required) {
 		return nil, errInvalidMonitoringRequest
 	}
+
+	success = true
 
 	return fields, nil
 }

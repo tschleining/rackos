@@ -60,6 +60,15 @@ func run(args []string, stdout, stderr io.Writer) error {
 		)
 	}
 
+	if args[0] == "connectors" {
+		return runConnectors(
+			context.Background(),
+			args[1:],
+			stdout,
+			stderr,
+		)
+	}
+
 	if len(args) < 2 || args[0] != "enrollment" {
 		return errors.New(
 			"unknown command; run rackosctl help",
@@ -221,6 +230,8 @@ Usage:
   rackosctl devices help
   rackosctl storage stats [--data-dir DIR]
   rackosctl storage help
+  rackosctl connectors init-key --confirm-offline [--data-dir DIR]
+  rackosctl connectors help
 
 Enrollment tokens are single-use and expire automatically.
 Administrator passwords are entered interactively.

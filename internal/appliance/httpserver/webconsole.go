@@ -66,7 +66,8 @@ func mountWebConsole(
 			r *http.Request,
 		) {
 			if isManagementPath(r.URL.Path) ||
-				targetsMonitoringNamespace(r.URL.Path) {
+				targetsMonitoringNamespace(r.URL.Path) ||
+				targetsConnectorNamespace(r.URL.Path) {
 				management.ServeHTTP(w, r)
 				return
 			}

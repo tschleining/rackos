@@ -229,6 +229,29 @@ Application-level destination restrictions supplement,
 but do not replace, operating system network isolation,
 firewall rules, and trusted routing configuration.
 
+Native monitoring and platform connectors share
+the internal outbound destination authorization
+implementation.
+
+Each subsystem maintains an independent destination
+network policy.
+
+Permitting a destination for native health checks
+does not authorize credential-bearing connector
+access to that destination.
+
+The native monitoring destination configuration
+and security contract remain unchanged.
+
+Protected TCP connection establishment also uses
+the shared outbound implementation.
+
+Native monitoring preserves its existing connection
+timeout, cancellation behavior, connection ownership,
+and error classification contracts.
+
+The shared implementation does not change monitoring
+execution or destination authorization semantics.
 
 ### Appliance Network Configuration
 

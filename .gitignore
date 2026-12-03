@@ -45,3 +45,18 @@ web/**/.env.*.local
 /web/apps/console/test-results/
 /web/apps/console/playwright-report/
 /web/apps/console/playwright/.cache/
+
+# Runtime data
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Runtime data
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Connector encryption key material
+**/connector-secrets/

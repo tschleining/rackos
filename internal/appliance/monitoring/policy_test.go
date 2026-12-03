@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"testing"
 )
 
@@ -110,7 +111,10 @@ func TestDestinationPolicyRejectsInvalidNetworks(t *testing.T) {
 				t.Fatal("invalid network policy accepted")
 			}
 
-			if len(policy.networks) != 0 {
+			if !reflect.DeepEqual(
+				policy,
+				DestinationPolicy{},
+			) {
 				t.Fatal("partially valid policy returned")
 			}
 		})
@@ -446,5 +450,73 @@ func TestDestinationPolicyCopiesConfiguration(t *testing.T) {
 		interfaces,
 	); !errors.Is(err, ErrDestinationDenied) {
 		t.Fatal("external configuration modified policy")
+	}
+}
+
+func TestDestinationPolicyPreservesErrorContract(
+	t *testing.T,
+) {
+	_, err := NewDestinationPolicy(
+		[]string{"invalid"},
+	)
+
+	if err != ErrInvalidNetworkPolicy {
+		t.Fatal(
+			"monitoring network policy error changed",
+		)
+	}
+
+	if err.Error() !=
+		"invalid monitoring network policy" {
+		t.Fatal(
+			"monitoring network policy diagnostic changed",
+		)
+	}
+
+	policy, err := NewDestinationPolicy(
+		[]string{"192.168.1.0/24"},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = policy.Authorize(
+		netip.MustParseAddr("10.0.0.1"),
+	)
+
+	if err != ErrDestinationDenied {
+		t.Fatal(
+			"monitoring destination error changed",
+		)
+	}
+
+	if err.Error() !=
+		"monitoring destination denied" {
+		t.Fatal(
+			"monitoring destination diagnostic changed",
+		)
+	}
+
+	err = policy.authorize(
+		netip.MustParseAddr("192.168.1.10"),
+		func() ([]netip.Prefix, error) {
+			return nil, errors.New(
+				"synthetic sensitive diagnostic",
+			)
+		},
+	)
+
+	if err != ErrInterfaceStateUnavailable {
+		t.Fatal(
+			"monitoring interface error changed",
+		)
+	}
+
+	if err.Error() !=
+		"monitoring interface state unavailable" {
+		t.Fatal(
+			"monitoring interface diagnostic changed",
+		)
 	}
 }

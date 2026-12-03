@@ -34,6 +34,7 @@ func Open(ctx context.Context, dataDir string) (*sql.DB, error) {
 	params.Add("_pragma", "busy_timeout(5000)")
 	params.Add("_pragma", "foreign_keys(1)")
 	params.Add("_pragma", "journal_mode(WAL)")
+	params.Add("_pragma", "synchronous(FULL)")
 	uri.RawQuery = params.Encode()
 
 	db, err := sql.Open("sqlite", uri.String())

@@ -4,6 +4,26 @@ A local-first infrastructure monitoring platform for home labs.
 
 **Status:** Pre-alpha / active development.
 
+RackOS also includes an appliance-native connector
+foundation, beginning with read-only Proxmox VE integration.
+
+Native connectors operate independently of enrolled
+monitoring agents and collect normalized infrastructure
+observations using verified HTTPS and explicitly authorized
+network destinations.
+
+The Proxmox connector supports node, virtual machine,
+container, and storage observations, bounded collection
+history, and retained successful resource snapshots.
+
+Connector configuration and credential administration
+are implemented through the authenticated management API,
+including protected credential persistence, configuration
+revision enforcement, persistent administrator authorization,
+and transactional audit recording.
+
+Native connector web console integration is pending.
+
 RackOS currently provides a working Go-based appliance,
 administrator-approved agent enrollment, heartbeat monitoring,
 hardware inventory persistence, native performance
