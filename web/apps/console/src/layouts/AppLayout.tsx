@@ -1,6 +1,7 @@
 import {
   Activity,
   LayoutDashboard,
+  Plug,
   Server,
   Settings,
   ShieldCheck,
@@ -59,6 +60,12 @@ const navigation = [
     path: "/system",
     icon: Settings,
     end: true,
+  },
+  {
+  label: "Connectors",
+  path: "/connectors",
+  icon: Plug,
+  end: false,
   },
 ];
 
