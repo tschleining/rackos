@@ -60,3 +60,5 @@ web/**/.env.*.local
 
 # Connector encryption key material
 **/connector-secrets/
+
+/rackos-management-ca.crt
