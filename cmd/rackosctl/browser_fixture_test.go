@@ -128,6 +128,19 @@ func TestPrepareConsoleBrowserFixture(
 		t.Fatal(err)
 	}
 
+	if err := runConnectors(
+		ctx,
+		[]string{
+			"init-key",
+			"--confirm-offline",
+			"--data-dir", applianceDir,
+		},
+		io.Discard,
+		io.Discard,
+	); err != nil {
+		t.Fatal(err)
+	}
+
 	// Transfer synthetic credentials through
 	// a private file rather than environment
 	// variables or command-line arguments.

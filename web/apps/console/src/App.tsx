@@ -140,40 +140,39 @@ export default function App() {
             }
           />
         </Route>
+          <Route
+            path="monitoring"
+            element={<MonitoringLayout />}
+          >
+            <Route
+              index
+              element={<MonitoringPage />}
+            />
 
-        <Route
-          path="monitoring"
-          element={<MonitoringLayout />}
-        >
+            <Route
+              path="new"
+              element={<MonitoringCreatePage />}
+            />
+
+            <Route
+              path=":checkId"
+              element={<MonitoringDetailPage />}
+            />
+
+            <Route
+              path=":checkId/edit"
+              element={<MonitoringEditPage />}
+            />
+          </Route>
           <Route
             path="connectors"
             element={<ConnectorsPage />}
           />
-          <Route
-            index
-            element={<MonitoringPage />}
-          />
 
           <Route
-            path="new"
-            element={<MonitoringCreatePage />}
+            path="enrollments"
+            element={<EnrollmentsPage />}
           />
-
-          <Route
-            path=":checkId"
-            element={<MonitoringDetailPage />}
-          />
-
-          <Route
-            path=":checkId/edit"
-            element={<MonitoringEditPage />}
-          />
-        </Route>
-
-        <Route
-          path="enrollments"
-          element={<EnrollmentsPage />}
-        />
 
         <Route
           path="enrollments/:enrollmentId"
