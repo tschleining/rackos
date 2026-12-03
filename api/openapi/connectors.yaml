@@ -1,0 +1,821 @@
+openapi: 3.1.0
+
+info:
+  title: RackOS Connector Management API
+  version: 0.1.0-dev
+  description: |
+    Authenticated local management of appliance-native connectors.
+
+    Connectors collect read-only infrastructure observations independently
+    of enrolled agents.
+
+    All operations require verified management HTTPS and a valid
+    administrator session. Mutations additionally require same-origin
+    CSRF protection.
+
+    Connector credentials are write-only. No operation returns plaintext
+    credentials, encrypted credential envelopes, or encryption keys.
+
+servers:
+  - url: https://127.0.0.1:8080
+    description: Default local appliance management endpoint
+
+tags:
+  - name: Connectors
+    description: Native connector configuration and observations
+
+security:
+  - AdministratorSession: []
+
+paths:
+  /api/v1/connectors:
+    get:
+      tags: [Connectors]
+      operationId: listConnectors
+      summary: List configured connectors
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectorList'
+        default:
+          $ref: '#/components/responses/Error'
+
+    head:
+      tags: [Connectors]
+      operationId: headConnectors
+      summary: Check connector inventory availability
+      responses:
+        '200':
+          description: Successful connector inventory query without a body
+        default:
+          description: Unsuccessful query without a body
+
+    post:
+      tags: [Connectors]
+      operationId: createConnector
+      summary: Create a disabled, unprovisioned connector
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConnectorRequest'
+      responses:
+        '201':
+          description: Connector created
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Canonical relative connector resource path
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorConfiguration'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/connectors/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ConnectorID'
+
+    get:
+      tags: [Connectors]
+      operationId: getConnector
+      summary: Retrieve connector configuration and observation
+      responses:
+        '200':
+          description: Current connector observation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorObservation'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+    head:
+      tags: [Connectors]
+      operationId: headConnector
+      summary: Check connector observation availability
+      responses:
+        '200':
+          description: Successful connector query without a body
+        '404':
+          description: Connector not found
+        default:
+          description: Unsuccessful query without a body
+
+    put:
+      tags: [Connectors]
+      operationId: updateConnector
+      summary: Replace connector configuration
+      description: |
+        Preserves the connector type, credential state, and enabled state.
+
+        Changing a credential-bound endpoint requires credential
+        replacement instead.
+
+        Identical current-revision configuration is an authorized no-op.
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateConnectorRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectorConfiguration'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+    delete:
+      tags: [Connectors]
+      operationId: deleteConnector
+      summary: Permanently delete a connector
+      description: |
+        Removes configuration, protected credentials, collection history,
+        resource snapshots, and resources.
+
+        Administrative audit history and encryption reservations remain.
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/ExpectedRevision'
+      responses:
+        '204':
+          description: Connector permanently deleted
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/connectors/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/ConnectorID'
+
+    get:
+      tags: [Connectors]
+      operationId: getConnectorHistory
+      summary: Retrieve retained collection history
+      description: Results are ordered by publication sequence descending.
+      responses:
+        '200':
+          description: Retained collection results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorHistory'
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+    head:
+      tags: [Connectors]
+      operationId: headConnectorHistory
+      summary: Check connector history availability
+      responses:
+        '200':
+          description: Successful history query without a body
+        '404':
+          description: Connector not found
+        default:
+          description: Unsuccessful query without a body
+
+  /api/v1/connectors/{id}/enable:
+    parameters:
+      - $ref: '#/components/parameters/ConnectorID'
+
+    post:
+      tags: [Connectors]
+      operationId: enableConnector
+      summary: Enable connector collection
+      description: Requires provisioned credentials.
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        $ref: '#/components/requestBodies/Revision'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectorConfiguration'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/connectors/{id}/disable:
+    parameters:
+      - $ref: '#/components/parameters/ConnectorID'
+
+    post:
+      tags: [Connectors]
+      operationId: disableConnector
+      summary: Disable connector collection
+      description: |
+        Preserves protected credentials, historical results,
+        and the retained resource snapshot.
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        $ref: '#/components/requestBodies/Revision'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectorConfiguration'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/connectors/{id}/credentials:
+    parameters:
+      - $ref: '#/components/parameters/ConnectorID'
+
+    put:
+      tags: [Connectors]
+      operationId: replaceConnectorCredentials
+      summary: Provision or replace connector credentials
+      description: |
+        Atomically replaces connector configuration, endpoint binding,
+        credentials, and certificate trust.
+
+        A successful operation increments both the configuration revision
+        and credential generation, disables collection, and invalidates
+        the retained resource snapshot.
+
+        Historical collection metadata is preserved.
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceCredentialsRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectorConfiguration'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+    delete:
+      tags: [Connectors]
+      operationId: removeConnectorCredentials
+      summary: Remove protected connector credentials
+      description: |
+        Disables the connector and invalidates the retained snapshot.
+
+        Preserves configuration, historical collection metadata,
+        and the highest credential generation.
+
+        Removing already absent credentials at the current revision
+        is an authorized no-op.
+      security:
+        - AdministratorSession: []
+          MutationCSRF: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/ExpectedRevision'
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectorConfiguration'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    AdministratorSession:
+      type: apiKey
+      in: cookie
+      name: __Host-rackos_session
+      description: Valid persistent RackOS administrator session
+
+    MutationCSRF:
+      type: apiKey
+      in: header
+      name: X-RackOS-CSRF
+      description: Must contain exactly the value 1
+
+  parameters:
+    ConnectorID:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ConnectorID'
+
+    ExpectedRevision:
+      name: expected_revision
+      in: query
+      required: true
+      description: Current connector configuration revision
+      schema:
+        $ref: '#/components/schemas/PositiveIntegerString'
+
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Exact local management HTTPS origin
+      schema:
+        type: string
+      example: https://127.0.0.1:8080
+
+  requestBodies:
+    Revision:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RevisionRequest'
+
+  responses:
+    ConnectorConfiguration:
+      description: Authoritative committed connector configuration
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConnectorConfiguration'
+
+    ConnectorList:
+      description: Configured connector inventory
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConnectorList'
+
+    Error:
+      description: |
+        Sanitized management API error.
+
+        Applicable status codes include 400, 401, 403, 404, 405,
+        409, 413, 415, 500, and 503.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    ConnectorID:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+
+    PositiveIntegerString:
+      type: string
+      pattern: '^[1-9][0-9]{0,18}$'
+      description: Canonical positive signed 64-bit decimal integer
+
+    NonnegativeIntegerString:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,18})$'
+      description: Canonical nonnegative signed 64-bit decimal integer
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC RFC 3339 timestamp with millisecond precision
+
+    ConnectorType:
+      type: string
+      enum:
+        - proxmox
+
+    ConnectorFields:
+      type: object
+      required:
+        - name
+        - type
+        - address
+        - port
+        - server_name
+        - interval_seconds
+        - timeout_seconds
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        type:
+          $ref: '#/components/schemas/ConnectorType'
+        address:
+          type: string
+          format: ipv4
+          description: Canonical private IPv4 destination address
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        server_name:
+          type: string
+          description: Configured TLS server identity
+        interval_seconds:
+          type: integer
+          minimum: 30
+          maximum: 86400
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 30
+          description: Must be less than interval_seconds
+
+    CreateConnectorRequest:
+      allOf:
+        - $ref: '#/components/schemas/ConnectorFields'
+      unevaluatedProperties: false
+
+    RevisionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_revision
+      properties:
+        expected_revision:
+          $ref: '#/components/schemas/PositiveIntegerString'
+
+    UpdateConnectorRequest:
+      allOf:
+        - $ref: '#/components/schemas/ConnectorFields'
+        - type: object
+          required:
+            - expected_revision
+          properties:
+            expected_revision:
+              $ref: '#/components/schemas/PositiveIntegerString'
+      unevaluatedProperties: false
+
+    ReplaceCredentialsRequest:
+      allOf:
+        - $ref: '#/components/schemas/ConnectorFields'
+        - type: object
+          required:
+            - expected_revision
+            - token_id
+            - token_secret
+            - trust_mode
+            - ca_bundle
+          properties:
+            expected_revision:
+              $ref: '#/components/schemas/PositiveIntegerString'
+            token_id:
+              type: string
+              minLength: 1
+              writeOnly: true
+              description: Native Proxmox API token identity
+            token_secret:
+              type: string
+              writeOnly: true
+              pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            trust_mode:
+              type: string
+              enum:
+                - system
+                - custom
+            ca_bundle:
+              type: string
+              writeOnly: true
+              maxLength: 262144
+              description: |
+                Empty for system trust.
+
+                For custom trust, a validated PEM CA certificate bundle
+                with a maximum decoded size of 256 KiB.
+
+                The server enforces the byte limit independently of
+                the JSON Schema character limit.
+          allOf:
+            - if:
+                properties:
+                  trust_mode:
+                    const: system
+              then:
+                properties:
+                  ca_bundle:
+                    const: ''
+            - if:
+                properties:
+                  trust_mode:
+                    const: custom
+              then:
+                properties:
+                  ca_bundle:
+                    minLength: 1
+      unevaluatedProperties: false
+
+    ConnectorConfigurationFields:
+      allOf:
+        - $ref: '#/components/schemas/ConnectorFields'
+        - type: object
+          required:
+            - id
+            - revision
+            - enabled
+            - credentials_provisioned
+            - credential_generation
+            - created_at
+            - updated_at
+          properties:
+            id:
+              $ref: '#/components/schemas/ConnectorID'
+            revision:
+              $ref: '#/components/schemas/PositiveIntegerString'
+            enabled:
+              type: boolean
+            credentials_provisioned:
+              type: boolean
+            credential_generation:
+              $ref: '#/components/schemas/NonnegativeIntegerString'
+            created_at:
+              $ref: '#/components/schemas/Timestamp'
+            updated_at:
+              $ref: '#/components/schemas/Timestamp'
+
+    ConnectorConfiguration:
+      allOf:
+        - $ref: '#/components/schemas/ConnectorConfigurationFields'
+      unevaluatedProperties: false
+
+    ConnectorList:
+      type: object
+      additionalProperties: false
+      required:
+        - connectors
+        - total
+      properties:
+        connectors:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/ConnectorConfiguration'
+        total:
+          type: integer
+          minimum: 0
+          maximum: 32
+
+    CollectionClassification:
+      type: string
+      enum:
+        - success
+        - timeout
+        - network_failure
+        - tls_verification_failure
+        - policy_denied
+        - authentication_failed
+        - authorization_denied
+        - http_status_failure
+        - invalid_response
+        - resource_limit
+        - credential_unavailable
+        - trust_unavailable
+        - internal_failure
+
+    CollectionSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - connector_id
+        - revision
+        - sequence
+        - started_at
+        - completed_at
+        - duration_millis
+        - classification
+        - resource_count
+      properties:
+        connector_id:
+          $ref: '#/components/schemas/ConnectorID'
+        revision:
+          $ref: '#/components/schemas/PositiveIntegerString'
+        sequence:
+          $ref: '#/components/schemas/PositiveIntegerString'
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        completed_at:
+          $ref: '#/components/schemas/Timestamp'
+        duration_millis:
+          type: integer
+          minimum: 0
+        classification:
+          $ref: '#/components/schemas/CollectionClassification'
+        resource_count:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 4096
+      allOf:
+        - if:
+            properties:
+              classification:
+                const: success
+          then:
+            properties:
+              resource_count:
+                type: integer
+          else:
+            properties:
+              resource_count:
+                type: 'null'
+
+    ConnectorHistory:
+      type: object
+      additionalProperties: false
+      required:
+        - results
+      properties:
+        results:
+          type: array
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/CollectionSummary'
+
+    ResourceKind:
+      type: string
+      enum:
+        - node
+        - virtual_machine
+        - container
+        - storage
+
+    ResourceState:
+      type: string
+      enum:
+        - unknown
+        - online
+        - offline
+        - running
+        - stopped
+        - available
+        - unavailable
+
+    NullableMeasurement:
+      anyOf:
+        - $ref: '#/components/schemas/NonnegativeIntegerString'
+        - type: 'null'
+
+    ResourceMeasurements:
+      type: object
+      additionalProperties: false
+      required:
+        - cpu_utilization
+        - cpu_count
+        - memory_used_bytes
+        - memory_total_bytes
+        - disk_used_bytes
+        - disk_total_bytes
+        - uptime_seconds
+      properties:
+        cpu_utilization:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: CPU utilization fraction
+        cpu_count:
+          $ref: '#/components/schemas/NullableMeasurement'
+        memory_used_bytes:
+          $ref: '#/components/schemas/NullableMeasurement'
+        memory_total_bytes:
+          $ref: '#/components/schemas/NullableMeasurement'
+        disk_used_bytes:
+          $ref: '#/components/schemas/NullableMeasurement'
+        disk_total_bytes:
+          $ref: '#/components/schemas/NullableMeasurement'
+        uptime_seconds:
+          $ref: '#/components/schemas/NullableMeasurement'
+
+    Resource:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - external_id
+        - name
+        - state
+        - node_id
+        - shared_storage
+        - measurements
+      properties:
+        kind:
+          $ref: '#/components/schemas/ResourceKind'
+        external_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        state:
+          $ref: '#/components/schemas/ResourceState'
+        node_id:
+          type: string
+        shared_storage:
+          type: [boolean, 'null']
+        measurements:
+          $ref: '#/components/schemas/ResourceMeasurements'
+
+    ResourceSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - collection
+        - resources
+      properties:
+        collection:
+          allOf:
+            - $ref: '#/components/schemas/CollectionSummary'
+            - properties:
+                classification:
+                  const: success
+        resources:
+          type: array
+          maxItems: 4096
+          items:
+            $ref: '#/components/schemas/Resource'
+
+    ConnectorObservation:
+      allOf:
+        - $ref: '#/components/schemas/ConnectorConfigurationFields'
+        - type: object
+          required:
+            - availability
+            - freshness
+            - latest_collection
+            - snapshot
+          properties:
+            availability:
+              type: string
+              enum:
+                - unknown
+                - available
+                - unavailable
+                - disabled
+            freshness:
+              type: string
+              enum:
+                - none
+                - inactive
+                - stale
+                - fresh
+            latest_collection:
+              anyOf:
+                - $ref: '#/components/schemas/CollectionSummary'
+                - type: 'null'
+            snapshot:
+              anyOf:
+                - $ref: '#/components/schemas/ResourceSnapshot'
+                - type: 'null'
+      unevaluatedProperties: false
+
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          minLength: 1

@@ -1,10 +1,9 @@
 # Management API
 
-The RackOS Management API provides an authenticated
-interface for retrieving appliance information, managed
-device status, hardware inventory, historical performance
-measurements, enrollment information, and appliance-native
-monitoring configuration and execution results.
+Enrollment approval and rejection, native monitoring
+configuration administration, and native connector
+configuration and credential administration are supported
+administrative mutations.
 
 Device, inventory, and performance operations are read-only.
 
@@ -32,8 +31,9 @@ Public health, readiness, and version endpoints do not require authentication.
 
 All other management endpoints require a valid administrator session, except the explicitly public POST login endpoint.
 
-Authentication, enrollment decision, and monitoring
-configuration mutations require same-origin CSRF protection.
+Authentication, enrollment decision, monitoring
+configuration, and connector administrative mutations
+require same-origin CSRF protection.
 
 Remote management access is not supported. Do not expose the API through a reverse proxy or port forwarding.
 
@@ -65,6 +65,16 @@ See [Management Authentication](management-authentication.md) for the authentica
 | GET | `/api/v1/monitoring/checks/{id}/history` | Retrieve paginated execution history |
 | POST | `/api/v1/monitoring/checks/{id}/enable` | Enable a monitoring check |
 | POST | `/api/v1/monitoring/checks/{id}/disable` | Disable a monitoring check |
+| GET | `/api/v1/connectors` | List native connectors |
+| GET | `/api/v1/connectors/{id}` | Retrieve connector configuration and observation |
+| GET | `/api/v1/connectors/{id}/history` | Retrieve retained collection history |
+| POST | `/api/v1/connectors` | Create a disabled, unprovisioned connector |
+| PUT | `/api/v1/connectors/{id}` | Replace connector configuration |
+| POST | `/api/v1/connectors/{id}/enable` | Enable connector collection |
+| POST | `/api/v1/connectors/{id}/disable` | Disable connector collection |
+| DELETE | `/api/v1/connectors/{id}` | Permanently delete a connector |
+| PUT | `/api/v1/connectors/{id}/credentials` | Provision or replace connector credentials |
+| DELETE | `/api/v1/connectors/{id}/credentials` | Remove connector credentials |
 
 
 GET routes also support HEAD through the standard
@@ -1075,6 +1085,47 @@ untrusted clients.
 
 The Management API is separate from the
 authenticated, TLS-protected agent gRPC service.
+
+## Native Connector Management
+
+Native connectors provide appliance-managed infrastructure
+collection independently of registered monitoring agents.
+
+The initial connector implementation supports read-only
+Proxmox VE infrastructure observations.
+
+Connector management operations support configuration
+creation and replacement, explicit enablement and disablement,
+credential provisioning and replacement, credential removal,
+and permanent connector deletion.
+
+Connector mutations enforce optimistic configuration
+concurrency, persistent session authorization, same-origin
+CSRF protection, and transactional administrative audit
+recording.
+
+Connector credentials are protected using the appliance
+credential encryption key.
+
+Credential values and protected credential records are never
+returned through management API responses.
+
+Outbound connector communication requires independently
+authorized destinations and verified HTTPS.
+
+Connector observations expose normalized infrastructure
+resources, effective availability, snapshot freshness, and
+bounded collection history.
+
+See [Native Connector Management API](connectors-api.md)
+for the complete configuration, credential, observation,
+and administrative lifecycle contracts.
+
+The machine-readable connector API specification is
+available at
+[api/openapi/connectors.yaml](../api/openapi/connectors.yaml).
+
+Native connector web console integration is pending.
 
 ## Testing
 
