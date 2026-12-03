@@ -760,3 +760,666 @@ func TestConnectorReadCanceledContext(t *testing.T) {
 		})
 	}
 }
+func newConnectorRouterTestHandler(
+	reader ConnectorReader,
+	writer ConnectorWriter,
+) http.Handler {
+	return NewAuthenticatedManagementHandlerWithConnectors(
+		"0.1.0-test",
+		alwaysReady,
+		nil,
+		nil,
+		nil,
+		nil,
+		testMonitoringHTTPSessionStore(),
+		nil,
+		nil,
+		reader,
+		writer,
+	)
+}
+
+func newConnectorRouterTestRequest(
+	method string,
+	target string,
+	payload string,
+) *http.Request {
+	return newConnectorMutationTestRequest(
+		method,
+		target,
+		payload,
+	)
+}
+func TestConnectorRouterRegistration(t *testing.T) {
+	detail := connectorsPath +
+		"/" + testConnectorResponseID
+
+	tests := []struct {
+		name      string
+		method    string
+		target    string
+		payload   string
+		status    int
+		operation string
+		reads     int
+	}{
+		{
+			name:   "list",
+			method: http.MethodGet,
+			target: connectorsPath,
+			status: http.StatusOK,
+			reads:  1,
+		},
+		{
+			name:   "detail",
+			method: http.MethodGet,
+			target: detail,
+			status: http.StatusOK,
+			reads:  1,
+		},
+		{
+			name:   "history",
+			method: http.MethodGet,
+			target: detail + "/history",
+			status: http.StatusOK,
+			reads:  1,
+		},
+		{
+			name:   "HEAD list",
+			method: http.MethodHead,
+			target: connectorsPath,
+			status: http.StatusOK,
+			reads:  1,
+		},
+		{
+			name:   "HEAD detail",
+			method: http.MethodHead,
+			target: detail,
+			status: http.StatusOK,
+			reads:  1,
+		},
+		{
+			name:   "HEAD history",
+			method: http.MethodHead,
+			target: detail + "/history",
+			status: http.StatusOK,
+			reads:  1,
+		},
+		{
+			name:      "create",
+			method:    http.MethodPost,
+			target:    connectorsPath,
+			payload:   testConnectorConfigRequestJSON,
+			status:    http.StatusCreated,
+			operation: "create",
+		},
+		{
+			name:   "update",
+			method: http.MethodPut,
+			target: detail,
+
+			payload: testConnectorUpdateRequestJSON(
+				`"3"`,
+			),
+
+			status:    http.StatusOK,
+			operation: "update",
+		},
+		{
+			name:      "enable",
+			method:    http.MethodPost,
+			target:    detail + "/enable",
+			payload:   `{"expected_revision":"3"}`,
+			status:    http.StatusOK,
+			operation: "enable",
+		},
+		{
+			name:      "disable",
+			method:    http.MethodPost,
+			target:    detail + "/disable",
+			payload:   `{"expected_revision":"3"}`,
+			status:    http.StatusOK,
+			operation: "disable",
+		},
+		{
+			name:      "delete",
+			method:    http.MethodDelete,
+			target:    detail + "?expected_revision=3",
+			status:    http.StatusNoContent,
+			operation: "delete",
+		},
+		{
+			name:   "replace credentials",
+			method: http.MethodPut,
+			target: detail + "/credentials",
+
+			payload: testConnectorCredentialRequestJSON(),
+
+			status:    http.StatusOK,
+			operation: "replace_credentials",
+		},
+		{
+			name:   "remove credentials",
+			method: http.MethodDelete,
+
+			target: detail +
+				"/credentials?expected_revision=3",
+
+			status:    http.StatusOK,
+			operation: "remove_credentials",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reader := &connectorReaderStub{
+				observation: testConnectorResponseObservation(),
+
+				states: []connectors.ConnectorCredentialState{
+					testConnectorResponseState(),
+				},
+
+				history: []connectors.CollectionSummary{
+					testConnectorCollectionSummary(),
+				},
+			}
+
+			writer :=
+				&connectorCredentialMutationTestRepository{}
+
+			writer.state = testConnectorResponseState()
+
+			if tt.operation != "create" {
+				writer.state.Connector.Revision = 4
+				writer.state.Generation = 1
+			}
+
+			switch tt.operation {
+			case "enable":
+				writer.state.Provisioned = true
+				writer.state.Connector.Config.Enabled = true
+
+			case "disable", "replace_credentials":
+				writer.state.Provisioned = true
+			}
+
+			handler := newConnectorRouterTestHandler(
+				reader,
+				writer,
+			)
+
+			request := newConnectorRouterTestRequest(
+				tt.method,
+				tt.target,
+				tt.payload,
+			)
+
+			// Read operations must not depend on
+			// mutation-specific CSRF headers.
+			if tt.reads != 0 {
+				request.Header.Del(authCSRFHeaderName)
+			}
+
+			response := httptest.NewRecorder()
+
+			handler.ServeHTTP(response, request)
+
+			if response.Code != tt.status {
+				t.Fatalf(
+					"expected status %d, got %d: %s",
+					tt.status,
+					response.Code,
+					response.Body.String(),
+				)
+			}
+
+			if reader.totalCalls() != tt.reads {
+				t.Fatal("unexpected connector read invocation")
+			}
+
+			if tt.operation == "" {
+				if writer.calls != 0 {
+					t.Fatal("read request performed mutation")
+				}
+			} else {
+				if writer.calls != 1 ||
+					writer.operation != tt.operation {
+					t.Fatal("incorrect connector mutation route")
+				}
+			}
+
+			if response.Header().Get("Cache-Control") !=
+				"no-store" {
+				t.Fatal("connector response was cacheable")
+			}
+
+			if response.Header().Get("Set-Cookie") != "" {
+				t.Fatal("connector request modified session cookie")
+			}
+
+			// Replay without authentication.
+			reader.listCalls = 0
+			reader.observationCalls = 0
+			reader.historyCalls = 0
+			writer.calls = 0
+
+			request = newConnectorRouterTestRequest(
+				tt.method,
+				tt.target,
+				tt.payload,
+			)
+
+			request.Header.Del("Cookie")
+
+			response = httptest.NewRecorder()
+
+			handler.ServeHTTP(response, request)
+
+			if response.Code != http.StatusUnauthorized {
+				t.Fatal("anonymous connector route was accessible")
+			}
+
+			if reader.totalCalls() != 0 ||
+				writer.calls != 0 {
+				t.Fatal("anonymous request reached repository")
+			}
+		})
+	}
+}
+func TestConnectorRouterMethodRestrictions(t *testing.T) {
+	detail := connectorsPath +
+		"/" + testConnectorResponseID
+
+	tests := []struct {
+		method string
+		target string
+		allow  string
+	}{
+		{
+			http.MethodPatch,
+			connectorsPath,
+			"GET, HEAD, POST",
+		},
+		{
+			http.MethodOptions,
+			detail,
+			"GET, HEAD, PUT, DELETE",
+		},
+		{
+			http.MethodPost,
+			detail + "/history",
+			"GET, HEAD",
+		},
+		{
+			http.MethodGet,
+			detail + "/enable",
+			"POST",
+		},
+		{
+			http.MethodGet,
+			detail + "/disable",
+			"POST",
+		},
+		{
+			http.MethodGet,
+			detail + "/credentials",
+			"PUT, DELETE",
+		},
+		{
+			http.MethodPost,
+			detail + "/credentials",
+			"PUT, DELETE",
+		},
+		{
+			http.MethodHead,
+			detail + "/credentials",
+			"PUT, DELETE",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
+			reader := &connectorReaderStub{}
+
+			writer :=
+				&connectorCredentialMutationTestRepository{}
+
+			handler := newConnectorRouterTestHandler(
+				reader,
+				writer,
+			)
+
+			request := newConnectorRouterTestRequest(
+				tt.method,
+				tt.target,
+				"",
+			)
+
+			response := httptest.NewRecorder()
+
+			handler.ServeHTTP(response, request)
+
+			requireConnectorReadStatus(
+				t,
+				response,
+				http.StatusMethodNotAllowed,
+			)
+
+			if response.Header().Get("Allow") != tt.allow {
+				t.Fatalf(
+					"incorrect Allow header: %q",
+					response.Header().Get("Allow"),
+				)
+			}
+
+			if reader.totalCalls() != 0 ||
+				writer.calls != 0 {
+				t.Fatal("unsupported method reached repository")
+			}
+		})
+	}
+}
+func TestConnectorRouterNoncanonicalPaths(t *testing.T) {
+	detail := connectorsPath +
+		"/" + testConnectorResponseID
+
+	targets := []string{
+		connectorsPath + "/",
+		"/api/v1//connectors",
+		"/api/v1/./connectors",
+		"/api/v1/%63onnectors",
+		"/other/../api/v1/connectors",
+		connectorsPath + "/../connectors",
+		detail + "/",
+		detail + "/./history",
+		detail + "//credentials",
+		detail + "/credentials/",
+		connectorsPath + "/" +
+			strings.Replace(
+				testConnectorResponseID,
+				"-",
+				"%2D",
+				1,
+			),
+	}
+
+	for _, method := range []string{
+		http.MethodGet,
+		http.MethodPost,
+		http.MethodPut,
+		http.MethodDelete,
+	} {
+		for _, target := range targets {
+			t.Run(method+" "+target, func(t *testing.T) {
+				reader := &connectorReaderStub{}
+
+				writer :=
+					&connectorCredentialMutationTestRepository{}
+
+				handler := newConnectorRouterTestHandler(
+					reader,
+					writer,
+				)
+
+				request := newConnectorRouterTestRequest(
+					method,
+					target,
+					"",
+				)
+
+				response := httptest.NewRecorder()
+
+				handler.ServeHTTP(response, request)
+
+				requireConnectorReadStatus(
+					t,
+					response,
+					http.StatusBadRequest,
+				)
+
+				if response.Header().Get("Location") != "" {
+					t.Fatal("noncanonical path was redirected")
+				}
+
+				if reader.totalCalls() != 0 ||
+					writer.calls != 0 {
+					t.Fatal("noncanonical path reached repository")
+				}
+
+				// Authentication must take precedence
+				// over connector namespace validation.
+				request = newConnectorRouterTestRequest(
+					method,
+					target,
+					"",
+				)
+
+				request.Header.Del("Cookie")
+
+				response = httptest.NewRecorder()
+
+				handler.ServeHTTP(response, request)
+
+				if response.Code != http.StatusUnauthorized {
+					t.Fatal("path validation bypassed authentication")
+				}
+
+				if reader.totalCalls() != 0 ||
+					writer.calls != 0 {
+					t.Fatal("anonymous path reached repository")
+				}
+			})
+		}
+	}
+}
+func TestConnectorRouterReadOnly(t *testing.T) {
+	reader := &connectorReaderStub{
+		observation: testConnectorResponseObservation(),
+	}
+
+	handler := newConnectorRouterTestHandler(
+		reader,
+		nil,
+	)
+
+	detail := connectorsPath +
+		"/" + testConnectorResponseID
+
+	tests := []struct {
+		method string
+		target string
+		status int
+		allow  string
+	}{
+		{
+			http.MethodGet,
+			connectorsPath,
+			http.StatusOK,
+			"",
+		},
+		{
+			http.MethodGet,
+			detail,
+			http.StatusOK,
+			"",
+		},
+		{
+			http.MethodPost,
+			connectorsPath,
+			http.StatusMethodNotAllowed,
+			"GET, HEAD",
+		},
+		{
+			http.MethodPut,
+			detail,
+			http.StatusMethodNotAllowed,
+			"GET, HEAD",
+		},
+		{
+			http.MethodDelete,
+			detail,
+			http.StatusMethodNotAllowed,
+			"GET, HEAD",
+		},
+		{
+			http.MethodPost,
+			detail + "/enable",
+			http.StatusNotFound,
+			"",
+		},
+		{
+			http.MethodPut,
+			detail + "/credentials",
+			http.StatusNotFound,
+			"",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
+			request := newConnectorRouterTestRequest(
+				tt.method,
+				tt.target,
+				"",
+			)
+
+			response := httptest.NewRecorder()
+
+			handler.ServeHTTP(response, request)
+
+			requireConnectorReadStatus(
+				t,
+				response,
+				tt.status,
+			)
+
+			if response.Header().Get("Allow") != tt.allow {
+				t.Fatal("incorrect read-only method contract")
+			}
+		})
+	}
+
+	if reader.totalCalls() != 2 {
+		t.Fatal("read-only router performed unexpected reads")
+	}
+}
+func TestConnectorRouterWebConsoleIsolation(
+	t *testing.T,
+) {
+	reader := &connectorReaderStub{}
+
+	writer :=
+		&connectorCredentialMutationTestRepository{}
+
+	management := newConnectorRouterTestHandler(
+		reader,
+		writer,
+	)
+
+	consoleCalls := 0
+
+	console := http.HandlerFunc(func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
+		consoleCalls++
+
+		w.WriteHeader(http.StatusOK)
+	})
+
+	handler := mountWebConsole(
+		management,
+		console,
+	)
+
+	for _, target := range []string{
+		connectorsPath,
+		connectorsPath + "/",
+		"/other/../api/v1/connectors",
+		"/api/v1/%63onnectors",
+	} {
+		request := newConnectorRouterTestRequest(
+			http.MethodGet,
+			target,
+			"",
+		)
+
+		request.Header.Del("Cookie")
+
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		if response.Code != http.StatusUnauthorized {
+			t.Fatal("connector request bypassed authentication through console")
+		}
+	}
+
+	if consoleCalls != 0 ||
+		reader.totalCalls() != 0 ||
+		writer.calls != 0 {
+		t.Fatal("connector request reached an unintended handler")
+	}
+
+	// Ordinary console routing must remain available.
+	request := newConnectorRouterTestRequest(
+		http.MethodGet,
+		"/",
+		"",
+	)
+
+	request.Header.Del("Cookie")
+
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK ||
+		consoleCalls != 1 {
+		t.Fatal("connector registration disrupted console routing")
+	}
+}
+func TestConnectorRouterPublicEndpointCompatibility(
+	t *testing.T,
+) {
+	reader := &connectorReaderStub{}
+
+	writer :=
+		&connectorCredentialMutationTestRepository{}
+
+	handler := newConnectorRouterTestHandler(
+		reader,
+		writer,
+	)
+
+	for _, target := range []string{
+		"/healthz",
+		"/readyz",
+		"/api/v1/version",
+	} {
+		request := newConnectorRouterTestRequest(
+			http.MethodGet,
+			target,
+			"",
+		)
+
+		request.Header.Del("Cookie")
+
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		if response.Code != http.StatusOK {
+			t.Fatalf(
+				"public endpoint %s returned %d",
+				target,
+				response.Code,
+			)
+		}
+	}
+
+	if reader.totalCalls() != 0 ||
+		writer.calls != 0 {
+		t.Fatal("public endpoint reached connector repository")
+	}
+}

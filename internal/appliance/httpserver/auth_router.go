@@ -82,6 +82,40 @@ func NewAuthenticatedManagementHandlerWithMonitoring(
 	enrollmentRepository EnrollmentReader,
 	monitoringRepository MonitoringReader,
 ) http.Handler {
+	return NewAuthenticatedManagementHandlerWithConnectors(
+		version,
+		check,
+		deviceRepository,
+		performanceRepository,
+		inventoryRepository,
+		administrators,
+		sessions,
+		enrollmentRepository,
+		monitoringRepository,
+		nil,
+		nil,
+	)
+}
+
+// NewAuthenticatedManagementHandlerWithConnectors
+// constructs the authenticated management router
+// with optional native connector management.
+//
+// Connector reads and administrative mutations
+// share the existing authentication infrastructure.
+func NewAuthenticatedManagementHandlerWithConnectors(
+	version string,
+	check ReadinessCheck,
+	deviceRepository DeviceReader,
+	performanceRepository PerformanceReader,
+	inventoryRepository InventoryReader,
+	administrators AdministratorAuthenticationReader,
+	sessions AdministratorSessionStore,
+	enrollmentRepository EnrollmentReader,
+	monitoringRepository MonitoringReader,
+	connectorReader ConnectorReader,
+	connectorWriter ConnectorWriter,
+) http.Handler {
 	api := &authAPIHandler{
 		administrators: administrators,
 		sessions:       sessions,
@@ -98,13 +132,22 @@ func NewAuthenticatedManagementHandlerWithMonitoring(
 	)
 
 	if enrollmentRepository != nil ||
-		monitoringRepository != nil {
+		monitoringRepository != nil ||
+		connectorReader != nil {
 		mux := http.NewServeMux()
 
 		if enrollmentRepository != nil {
 			registerEnrollmentRoutes(
 				mux,
 				enrollmentRepository,
+			)
+		}
+
+		if connectorReader != nil {
+			registerConnectorRoutes(
+				mux,
+				connectorReader,
+				connectorWriter,
 			)
 		}
 
@@ -123,6 +166,12 @@ func NewAuthenticatedManagementHandlerWithMonitoring(
 
 	if monitoringRepository != nil {
 		management = rejectNoncanonicalMonitoringPaths(
+			management,
+		)
+	}
+
+	if connectorReader != nil {
+		management = rejectNoncanonicalConnectorPaths(
 			management,
 		)
 	}

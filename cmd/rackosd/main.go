@@ -284,6 +284,12 @@ func run(
 
 	connectorRepository := connectors.NewRepository(db)
 
+	connectorAdministrativeRepository :=
+		connectors.NewAdministrativeRepository(
+			connectorRepository,
+			sessionRepository,
+		)
+
 	connectorKeyRepository :=
 		connectors.NewCredentialKeyRepository(db)
 
@@ -330,7 +336,7 @@ func run(
 		)
 	}
 
-	httpServer, err := httpserver.NewAuthenticatedManagementServerWithMonitoring(
+	httpServer, err := httpserver.NewAuthenticatedManagementServerWithConnectors(
 		cfg.HTTPAddr,
 		version,
 		db.PingContext,
@@ -341,6 +347,8 @@ func run(
 		sessionRepository,
 		enrollmentRepository,
 		monitoringAdministrativeRepository,
+		connectorRepository,
+		connectorAdministrativeRepository,
 	)
 
 	if err != nil {
@@ -398,6 +406,10 @@ func run(
 	logger.Info("Inventory management API initialized")
 
 	logger.Info("Enrollment management API initialized")
+
+	logger.Info("Monitoring management API initialized")
+
+	logger.Info("Connector management API initialized")
 
 	agentService := agentservice.New(
 		db,

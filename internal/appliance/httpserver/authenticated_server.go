@@ -98,15 +98,8 @@ func NewAuthenticatedManagementServerWithMonitoring(
 	enrollmentRepository EnrollmentReader,
 	monitoringRepository MonitoringReader,
 ) (*http.Server, error) {
-	if administrators == nil {
-		return nil, ErrAdministratorRepositoryRequired
-	}
-
-	if sessions == nil {
-		return nil, ErrSessionRepositoryRequired
-	}
-
-	handler := NewAuthenticatedManagementHandlerWithMonitoring(
+	return NewAuthenticatedManagementServerWithConnectors(
+		addr,
 		version,
 		check,
 		deviceRepository,
@@ -116,6 +109,55 @@ func NewAuthenticatedManagementServerWithMonitoring(
 		sessions,
 		enrollmentRepository,
 		monitoringRepository,
+		nil,
+		nil,
+	)
+}
+
+// NewAuthenticatedManagementServerWithConnectors
+// constructs the authenticated appliance management
+// server with optional connector management routes.
+func NewAuthenticatedManagementServerWithConnectors(
+	addr string,
+	version string,
+	check ReadinessCheck,
+	deviceRepository DeviceReader,
+	performanceRepository PerformanceReader,
+	inventoryRepository InventoryReader,
+	administrators *admin.Repository,
+	sessions *session.Repository,
+	enrollmentRepository EnrollmentReader,
+	monitoringRepository MonitoringReader,
+	connectorReader ConnectorReader,
+	connectorWriter ConnectorWriter,
+) (*http.Server, error) {
+	if administrators == nil {
+		return nil, ErrAdministratorRepositoryRequired
+	}
+
+	if sessions == nil {
+		return nil, ErrSessionRepositoryRequired
+	}
+
+	if connectorReader == nil &&
+		connectorWriter != nil {
+		return nil, errors.New(
+			"connector reader is required when connector mutations are enabled",
+		)
+	}
+
+	handler := NewAuthenticatedManagementHandlerWithConnectors(
+		version,
+		check,
+		deviceRepository,
+		performanceRepository,
+		inventoryRepository,
+		administrators,
+		sessions,
+		enrollmentRepository,
+		monitoringRepository,
+		connectorReader,
+		connectorWriter,
 	)
 
 	return newManagementServer(
