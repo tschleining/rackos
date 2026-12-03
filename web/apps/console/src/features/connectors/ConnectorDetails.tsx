@@ -28,6 +28,14 @@ import {
   useConnectorMutation,
 } from "./ConnectorMutationProvider";
 
+import {
+  ConnectorResources,
+} from "./ConnectorResources";
+
+import {
+  ConnectorHistory,
+} from "./ConnectorHistory";
+
 const panelClass =
   "rounded-xl border border-rack-border bg-rack-surface p-5 sm:p-6";
 
@@ -475,6 +483,24 @@ export function ConnectorDetails({
           </div>
         )}
       </section>
+
+      <ConnectorResources
+        connector={connector}
+        outdated={
+          query.isError ||
+          query.isPaused ||
+          mutation.blocked
+        }
+      />
+
+      <ConnectorHistory
+        id={connector.id}
+        enabled={
+          query.isSuccess &&
+          !query.isPaused &&
+          !mutation.blocked
+        }
+      />
 
       <section className={panelClass}>
         <h3 className="font-medium text-rack-danger">
