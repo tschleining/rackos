@@ -72,6 +72,14 @@ import {
   MonitoringEditPage,
 } from "./pages/MonitoringEditPage";
 
+import {
+  ConnectorsPage,
+} from "./pages/ConnectorsPage";
+
+import {
+  ConnectorMutationProvider,
+} from "./features/connectors/ConnectorMutationProvider";
+
 const PerformancePage = lazy(
   () =>
     import("./pages/PerformancePage").then(
@@ -84,7 +92,13 @@ const PerformancePage = lazy(
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppLayout />}>
+      <Route
+        element={
+          <ConnectorMutationProvider>
+            <AppLayout />
+          </ConnectorMutationProvider>
+        }
+      >
         <Route
           index
           element={<OverviewPage />}
@@ -131,6 +145,10 @@ export default function App() {
           path="monitoring"
           element={<MonitoringLayout />}
         >
+          <Route
+            path="connectors"
+            element={<ConnectorsPage />}
+          />
           <Route
             index
             element={<MonitoringPage />}

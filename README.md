@@ -72,6 +72,14 @@ RackOS is being designed for home lab enthusiasts who want an independent, purpo
 
 ### Getting Started
 
+The easiest way to run RackOS is with Docker.
+
+- [Docker Installation](docs/docker.md) — Recommended
+- [Build from Source](docs/installation.md) — For developers
+
+RackOS is currently pre-alpha software and is not yet
+recommended for production deployments.
+
 RackOS is currently available as a source-based installation
 for early adopters and developers.
 
