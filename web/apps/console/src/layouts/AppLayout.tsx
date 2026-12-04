@@ -5,6 +5,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Radar,
 } from "lucide-react";
 
 import {
@@ -42,6 +43,12 @@ const navigation = [
     path: "/devices",
     icon: Server,
     end: false,
+  },
+  {
+  label: "Discovery",
+  path: "/discovery",
+  icon: Radar,
+  end: true,
   },
   {
   label: "Monitoring",

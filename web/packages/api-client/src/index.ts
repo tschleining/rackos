@@ -66,3 +66,16 @@ export {
   MAX_CONNECTOR_RESOURCES,
   MAX_CONNECTOR_CA_BYTES,
 } from "./connector-validation";
+
+export type * from "./discovery";
+
+export {
+  MAX_DISCOVERY_JOBS,
+  isDiscoveryJobID,
+  isDiscoveryNetwork,
+  isDiscoveryJob,
+  isDiscoveryJobList,
+  isDiscoveryResult,
+  isDiscoveryJobDetail,
+  isDiscoveryCancellation,
+} from "./discovery-validation";

@@ -130,6 +130,7 @@ func NewAuthenticatedManagementServerWithConnectors(
 	monitoringRepository MonitoringReader,
 	connectorReader ConnectorReader,
 	connectorWriter ConnectorWriter,
+	discoveryServices ...DiscoveryService,
 ) (*http.Server, error) {
 	if administrators == nil {
 		return nil, ErrAdministratorRepositoryRequired
@@ -146,6 +147,11 @@ func NewAuthenticatedManagementServerWithConnectors(
 		)
 	}
 
+	if len(discoveryServices) > 1 {
+		return nil, errors.New(
+			"only one discovery service is supported",
+		)
+	}
 	handler := NewAuthenticatedManagementHandlerWithConnectors(
 		version,
 		check,
@@ -158,6 +164,7 @@ func NewAuthenticatedManagementServerWithConnectors(
 		monitoringRepository,
 		connectorReader,
 		connectorWriter,
+		discoveryServices...,
 	)
 
 	return newManagementServer(

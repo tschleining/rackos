@@ -27,6 +27,7 @@ type Config struct {
 
 	MonitoringAllowedNetworks string
 	ConnectorAllowedNetworks  string
+	DiscoveryAllowedNetworks  string
 }
 
 func Default() Config {
@@ -39,6 +40,7 @@ func Default() Config {
 		PerformanceRetention:      retention.DefaultPolicy(),
 		MonitoringAllowedNetworks: "",
 		ConnectorAllowedNetworks:  "",
+		DiscoveryAllowedNetworks:  "",
 	}
 }
 
@@ -143,6 +145,16 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	if _, err := cfg.ConnectorDestinationPolicy(); err != nil {
+		return Config{}, err
+	}
+
+	if value, exists := lookup(
+		discoveryAllowedNetworksKey,
+	); exists {
+		cfg.DiscoveryAllowedNetworks = value
+	}
+
+	if _, err := cfg.DiscoveryNetworks(); err != nil {
 		return Config{}, err
 	}
 

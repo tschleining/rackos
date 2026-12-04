@@ -98,6 +98,23 @@ import {
   isConnectorHistoryResponse,
 } from "./connector-validation";
 
+import type {
+  DiscoveryJobID,
+  DiscoveryJob,
+  DiscoveryJobDetail,
+  DiscoveryJobList,
+  DiscoveryCancellation,
+} from "./discovery";
+
+import {
+  isDiscoveryJobID,
+  isDiscoveryNetwork,
+  isDiscoveryJob,
+  isDiscoveryJobDetail,
+  isDiscoveryJobList,
+  isDiscoveryCancellation,
+} from "./discovery-validation";
+
 const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_HISTORY_LIMIT = 10;
 const MAX_HISTORY_LIMIT = 25;
@@ -502,6 +519,21 @@ function validConnectorMutationRevision(
   );
 }
 
+const DISCOVERY_JOBS_PATH =
+  "/api/v1/discovery/jobs";
+
+function discoveryJobPath(
+  id: DiscoveryJobID,
+): string {
+  if (!isDiscoveryJobID(id)) {
+    throw invalidRequest(
+      "Invalid discovery job ID",
+    );
+  }
+
+  return `${DISCOVERY_JOBS_PATH}/${id}`;
+}
+
 /**
  * Same-origin RackOS management and administrator authentication API client.
  * Authentication tokens are managed exclusively by the browser's HttpOnly
@@ -538,6 +570,82 @@ export class RackOSAPIClient {
     this.fetcher =
       options.fetch ?? globalThis.fetch.bind(globalThis);
   }
+
+  // Infrastructure discovery
+
+listDiscoveryJobs(
+  options: RequestOptions = {},
+): Promise<DiscoveryJobList> {
+  return this.request(
+    DISCOVERY_JOBS_PATH,
+    isDiscoveryJobList,
+    options,
+    [200],
+    { protectedManagement: true },
+  );
+}
+
+async getDiscoveryJob(
+  id: DiscoveryJobID,
+  options: RequestOptions = {},
+): Promise<DiscoveryJobDetail> {
+  return this.request(
+    discoveryJobPath(id),
+
+    (value): value is DiscoveryJobDetail =>
+      isDiscoveryJobDetail(value) &&
+      value.id === id,
+
+    options,
+    [200],
+    { protectedManagement: true },
+  );
+}
+
+async startDiscovery(
+  network: string,
+  options: RequestOptions = {},
+): Promise<DiscoveryJob> {
+  if (!isDiscoveryNetwork(network)) {
+    throw invalidRequest(
+      "Invalid discovery network",
+    );
+  }
+
+  return this.request(
+    DISCOVERY_JOBS_PATH,
+
+    (value): value is DiscoveryJob =>
+      isDiscoveryJob(value) &&
+      value.state === "running" &&
+      value.network === network,
+
+    options,
+    [202],
+    {
+      method: "POST",
+      protectedManagement: true,
+      body: JSON.stringify({ network }),
+    },
+  );
+}
+
+async cancelDiscovery(
+  id: DiscoveryJobID,
+  options: RequestOptions = {},
+): Promise<DiscoveryCancellation> {
+  return this.request(
+    `${discoveryJobPath(id)}/cancel`,
+    isDiscoveryCancellation,
+    options,
+    [202],
+    {
+      method: "POST",
+      protectedManagement: true,
+      body: "{}",
+    },
+  );
+}
 
   /**
    * Execute and validate a same-origin request.
