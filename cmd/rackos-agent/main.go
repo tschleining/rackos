@@ -255,9 +255,38 @@ func runAgent(
 	addressOverride string,
 	logger *slog.Logger,
 ) error {
-	saved, err := loadMonitoringState(stateDir)
+	saved, err := loadMonitoringState(
+		stateDir,
+	)
+
 	if err != nil {
 		return err
+	}
+
+	release, err := state.LockEnrollment(
+		stateDir,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		_ = release()
+	}()
+
+	// Revalidate the stored enrollment after
+	// acquiring exclusive lifecycle ownership.
+	current, err := state.Load(stateDir)
+
+	if err != nil {
+		return err
+	}
+
+	if current != saved {
+		return errors.New(
+			"agent identity changed during startup",
+		)
 	}
 
 	address := saved.ApplianceAddress
@@ -265,16 +294,6 @@ func runAgent(
 	if addressOverride != "" {
 		address = addressOverride
 	}
-
-	connection, err := client.New(
-		address,
-		[]byte(saved.CAPEM),
-	)
-
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
 
 	logger.Info(
 		"RackOS agent started",
@@ -284,10 +303,11 @@ func runAgent(
 		"appliance", address,
 	)
 
-	err = connection.RunWithMonitoring(
+	err = client.RunWithCertificates(
 		ctx,
-		saved.DeviceID,
-		saved.AgentToken,
+		stateDir,
+		address,
+		saved,
 		logger,
 	)
 
