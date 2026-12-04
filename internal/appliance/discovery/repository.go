@@ -123,9 +123,36 @@ func (r *Repository) Create(
 	ctx context.Context,
 	network string,
 ) (Job, error) {
-	if _, err := parseJobNetwork(
+	tx, err := r.db.BeginTx(ctx, nil)
+
+	if err != nil {
+		return Job{}, storageError(ctx)
+	}
+	defer tx.Rollback()
+
+	job, err := r.createTx(
+		ctx,
+		tx,
 		network,
-	); err != nil {
+	)
+
+	if err != nil {
+		return Job{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Job{}, storageError(ctx)
+	}
+
+	return job, nil
+}
+
+func (r *Repository) createTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	network string,
+) (Job, error) {
+	if _, err := parseJobNetwork(network); err != nil {
 		return Job{}, err
 	}
 
@@ -133,13 +160,6 @@ func (r *Repository) Create(
 	if err != nil {
 		return Job{}, err
 	}
-
-	tx, err := r.db.BeginTx(ctx, nil)
-
-	if err != nil {
-		return Job{}, storageError(ctx)
-	}
-	defer tx.Rollback()
 
 	var running int
 
@@ -198,10 +218,6 @@ func (r *Repository) Create(
     `, MaxStoredJobs-1)
 
 	if err != nil {
-		return Job{}, storageError(ctx)
-	}
-
-	if err := tx.Commit(); err != nil {
 		return Job{}, storageError(ctx)
 	}
 

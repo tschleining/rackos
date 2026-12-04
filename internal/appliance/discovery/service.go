@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"sync"
+
+	"github.com/tschleining/rackos/internal/appliance/session"
 )
 
 type activeJob struct {
@@ -53,6 +55,18 @@ func (s *Service) Start(
 	ctx context.Context,
 	network string,
 ) (Job, error) {
+	return s.start(
+		ctx,
+		network,
+		s.repository.Create,
+	)
+}
+
+func (s *Service) start(
+	ctx context.Context,
+	network string,
+	create func(context.Context, string) (Job, error),
+) (Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -84,13 +98,14 @@ func (s *Service) Start(
 
 	defer storageCancel()
 
-	job, err := s.repository.Create(
+	job, err := create(
 		storageCtx,
 		network,
 	)
 
 	if err != nil {
-		if !errors.Is(err, ErrDiscoveryBusy) {
+		if !errors.Is(err, ErrDiscoveryBusy) &&
+			!errors.Is(err, session.ErrInvalidSession) {
 			// A storage failure can leave the
 			// commit outcome uncertain.
 			s.fault = ErrRepositoryFailure
@@ -200,6 +215,20 @@ func (s *Service) Cancel(
 	ctx context.Context,
 	id string,
 ) error {
+	return s.requestCancel(
+		ctx,
+		id,
+		func() error {
+			return nil
+		},
+	)
+}
+
+func (s *Service) requestCancel(
+	ctx context.Context,
+	id string,
+	authorize func() error,
+) error {
 	if !IsJobID(id) {
 		return ErrInvalidJob
 	}
@@ -213,6 +242,10 @@ func (s *Service) Cancel(
 
 	if s.closed || s.fault != nil {
 		return ErrServiceUnavailable
+	}
+
+	if err := authorize(); err != nil {
+		return err
 	}
 
 	if s.active == nil ||

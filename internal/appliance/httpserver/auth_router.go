@@ -115,6 +115,7 @@ func NewAuthenticatedManagementHandlerWithConnectors(
 	monitoringRepository MonitoringReader,
 	connectorReader ConnectorReader,
 	connectorWriter ConnectorWriter,
+	discoveryServices ...DiscoveryService,
 ) http.Handler {
 	api := &authAPIHandler{
 		administrators: administrators,
@@ -131,9 +132,17 @@ func NewAuthenticatedManagementHandlerWithConnectors(
 		inventoryRepository,
 	)
 
+	var discoveryService DiscoveryService
+
+	if len(discoveryServices) == 1 {
+		discoveryService = discoveryServices[0]
+	}
+
 	if enrollmentRepository != nil ||
 		monitoringRepository != nil ||
-		connectorReader != nil {
+		connectorReader != nil ||
+		discoveryService != nil {
+
 		mux := http.NewServeMux()
 
 		if enrollmentRepository != nil {
@@ -158,6 +167,13 @@ func NewAuthenticatedManagementHandlerWithConnectors(
 			)
 		}
 
+		if discoveryService != nil {
+			registerDiscoveryRoutes(
+				mux,
+				discoveryService,
+			)
+		}
+
 		// Preserve all existing management routes.
 		mux.Handle("/", management)
 
@@ -172,6 +188,12 @@ func NewAuthenticatedManagementHandlerWithConnectors(
 
 	if connectorReader != nil {
 		management = rejectNoncanonicalConnectorPaths(
+			management,
+		)
+	}
+
+	if discoveryService != nil {
+		management = rejectNoncanonicalDiscoveryPaths(
 			management,
 		)
 	}

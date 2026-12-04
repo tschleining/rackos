@@ -19,6 +19,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/connectors/proxmox"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
+	"github.com/tschleining/rackos/internal/appliance/discovery"
 	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/httpserver"
@@ -68,7 +69,7 @@ func run(
 	ctx context.Context,
 	cfg config.Config,
 	logger *slog.Logger,
-) error {
+) (runErr error) {
 	if err := cfg.ValidateManagement(); err != nil {
 		return fmt.Errorf(
 			"validate management configuration: %w",
@@ -95,6 +96,25 @@ func run(
 	if err != nil {
 		return fmt.Errorf(
 			"validate connector configuration: %w",
+			err,
+		)
+	}
+
+	discoveryNetworks, err := cfg.DiscoveryNetworks()
+	if err != nil {
+		return fmt.Errorf(
+			"validate discovery configuration: %w",
+			err,
+		)
+	}
+
+	discoveryEngine, err := discovery.NewEngine(
+		discoveryNetworks,
+	)
+
+	if err != nil {
+		return fmt.Errorf(
+			"initialize discovery engine: %w",
 			err,
 		)
 	}
@@ -319,6 +339,51 @@ func run(
 		cfg.ConnectorAllowedNetworks != "",
 	)
 
+	discoveryRepository := discovery.NewRepository(db)
+
+	discoveryService, err := discovery.NewService(
+		ctx,
+		discoveryRepository,
+		discoveryEngine,
+	)
+
+	if err != nil {
+		return fmt.Errorf(
+			"initialize discovery service: %w",
+			err,
+		)
+	}
+
+	// Join outstanding discovery work before the
+	// deferred database closure.
+	defer func() {
+		if err := discoveryService.Shutdown(
+			context.Background(),
+		); err != nil {
+			runErr = errors.Join(
+				runErr,
+				fmt.Errorf(
+					"discovery shutdown failed: %w",
+					err,
+				),
+			)
+		}
+	}()
+
+	discoveryAdministrativeService :=
+		discovery.NewAdministrativeService(
+			discoveryService,
+			sessionRepository,
+		)
+
+	logger.Info(
+		"Appliance discovery service initialized",
+		"destination_networks_configured",
+		len(discoveryNetworks) != 0,
+		"maximum_concurrent_hosts",
+		discovery.MaxConcurrentHosts,
+	)
+
 	enrollmentRepository := enrollment.NewAdministrativeRepository(
 		db,
 		sessionRepository,
@@ -349,6 +414,7 @@ func run(
 		monitoringAdministrativeRepository,
 		connectorRepository,
 		connectorAdministrativeRepository,
+		discoveryAdministrativeService,
 	)
 
 	if err != nil {
@@ -602,7 +668,6 @@ func run(
 
 	logger.Info("RackOS appliance is running")
 
-	var runErr error
 	remaining := 2
 
 	select {
