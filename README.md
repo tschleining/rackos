@@ -304,6 +304,7 @@ Development roadmap
 - [x] Integrate native monitoring with the management API
 - [x] Integrate native monitoring with the web console
 - [x] Implement the first Proxmox connector
+- [x] Implement agentless infrastructure discovery
 - [ ] Package Linux and Windows agents
 - [ ] Produce reproducible firmware and test the production update flow
 - [ ] Publish documented plugin contracts and example integrations

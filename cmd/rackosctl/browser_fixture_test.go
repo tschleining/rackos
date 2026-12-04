@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/tschleining/rackos/internal/appliance/database"
+	"github.com/tschleining/rackos/internal/appliance/discovery"
 )
 
 // TestPrepareConsoleBrowserFixture initializes
@@ -74,6 +76,73 @@ func TestPrepareConsoleBrowserFixture(
 	)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if os.Getenv("RACKOS_E2E_SUITE") == "management" {
+		repository := discovery.NewRepository(db)
+
+		job, err := repository.Create(
+			ctx,
+			"192.168.254.10/31",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		result := discovery.ScanResult{
+			Network: netip.MustParsePrefix(job.Network),
+
+			StartedAt:   job.StartedAt,
+			CompletedAt: job.StartedAt,
+
+			Hosts: []discovery.HostResult{
+				{
+					Address: netip.MustParseAddr(
+						"192.168.254.10",
+					),
+					Observed: true,
+					Ports: []discovery.PortResult{
+						{Port: 22, State: discovery.ProbeRefused},
+						{Port: 80, State: discovery.ProbeRefused},
+						{Port: 443, State: discovery.ProbeOpen},
+						{Port: 445, State: discovery.ProbeRefused},
+						{Port: 3389, State: discovery.ProbeRefused},
+						{Port: 8006, State: discovery.ProbeRefused},
+					},
+				},
+				{
+					Address: netip.MustParseAddr(
+						"192.168.254.11",
+					),
+					Observed: false,
+					Ports: []discovery.PortResult{
+						{
+							Port:  22,
+							State: discovery.ProbePolicyDenied,
+						},
+					},
+				},
+			},
+		}
+
+		if err := repository.Finish(
+			ctx,
+			job.ID,
+			discovery.JobCompleted,
+			discovery.FailureNone,
+			&result,
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		// Simulate a job left behind by an
+		// unexpected appliance process exit.
+		if _, err := repository.Create(
+			ctx,
+			"192.168.254.20/32",
+		); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if err := db.Close(); err != nil {
