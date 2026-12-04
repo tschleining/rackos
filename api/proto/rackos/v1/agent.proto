@@ -18,6 +18,8 @@ service AgentService {
   rpc SubmitEnrollment(SubmitEnrollmentRequest) returns (EnrollmentStatusResponse);
   rpc GetEnrollmentStatus(GetEnrollmentStatusRequest) returns (EnrollmentStatusResponse);
   rpc CompleteEnrollment(CompleteEnrollmentRequest) returns (CompleteEnrollmentResponse);
+  rpc ProvisionCertificate(ProvisionCertificateRequest) returns (AgentCertificateResponse);
+  rpc RenewCertificate(RenewCertificateRequest) returns (AgentCertificateResponse);
 
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
   rpc ReportInventory(ReportInventoryRequest) returns (ReportInventoryResponse);
@@ -310,4 +312,36 @@ message ReportPerformanceResponse {
   // Original appliance receipt timestamp.
   // Identical retries preserve this timestamp.
   google.protobuf.Timestamp received_at = 3;
+}
+
+// ProvisionCertificateRequest establishes the first
+// client certificate for an enrolled device.
+//
+// The existing agent credential is supplied through
+// authorization metadata. The CSR must be persisted
+// locally before the request is submitted.
+message ProvisionCertificateRequest {
+  string device_id = 1;
+  bytes csr_der = 2;
+}
+
+// RenewCertificateRequest rotates an existing
+// registered client certificate.
+//
+// The caller must present its registered certificate
+// through TLS and authenticate using its agent token.
+message RenewCertificateRequest {
+  string device_id = 1;
+  bytes csr_der = 2;
+}
+
+// AgentCertificateResponse returns the registered
+// public certificate and its persistent generation.
+//
+// The private key is generated and retained by the agent.
+message AgentCertificateResponse {
+  string device_id = 1;
+  string installation_id = 2;
+  int64 generation = 3;
+  bytes certificate_der = 4;
 }

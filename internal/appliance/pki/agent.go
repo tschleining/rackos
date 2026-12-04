@@ -416,3 +416,30 @@ func (i *AgentIssuer) Verify(
 
 	return identity, nil
 }
+
+// ClientAuthenticationTLS returns a server TLS
+// configuration that verifies client certificates
+// when presented.
+//
+// Enrollment remains possible without a certificate.
+// Individual RPCs enforce their authentication rules.
+func (i *AgentIssuer) ClientAuthenticationTLS(
+	base *tls.Config,
+) (*tls.Config, error) {
+	if i == nil ||
+		i.ca == nil ||
+		base == nil {
+		return nil, ErrAgentCertificateIssuance
+	}
+
+	roots := x509.NewCertPool()
+	roots.AddCert(i.ca)
+
+	config := base.Clone()
+
+	config.ClientCAs = roots
+	config.ClientAuth = tls.VerifyClientCertIfGiven
+	config.SessionTicketsDisabled = true
+
+	return config, nil
+}

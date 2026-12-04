@@ -61,13 +61,15 @@ func TestAgentServiceContract(t *testing.T) {
 	}
 
 	expected := map[string]bool{
-		"Enroll":              false,
-		"SubmitEnrollment":    false,
-		"GetEnrollmentStatus": false,
-		"CompleteEnrollment":  false,
-		"Heartbeat":           false,
-		"ReportInventory":     false,
-		"ReportPerformance":   false,
+		"Enroll":               false,
+		"SubmitEnrollment":     false,
+		"GetEnrollmentStatus":  false,
+		"CompleteEnrollment":   false,
+		"Heartbeat":            false,
+		"ReportInventory":      false,
+		"ReportPerformance":    false,
+		"ProvisionCertificate": false,
+		"RenewCertificate":     false,
 	}
 
 	for _, method := range AgentService_ServiceDesc.Methods {

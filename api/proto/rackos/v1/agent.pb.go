@@ -1937,6 +1937,193 @@ func (x *ReportPerformanceResponse) GetReceivedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// ProvisionCertificateRequest establishes the first
+// client certificate for an enrolled device.
+//
+// The existing agent credential is supplied through
+// authorization metadata. The CSR must be persisted
+// locally before the request is submitted.
+type ProvisionCertificateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeviceId      string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	CsrDer        []byte                 `protobuf:"bytes,2,opt,name=csr_der,json=csrDer,proto3" json:"csr_der,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionCertificateRequest) Reset() {
+	*x = ProvisionCertificateRequest{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionCertificateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionCertificateRequest) ProtoMessage() {}
+
+func (x *ProvisionCertificateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionCertificateRequest.ProtoReflect.Descriptor instead.
+func (*ProvisionCertificateRequest) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ProvisionCertificateRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *ProvisionCertificateRequest) GetCsrDer() []byte {
+	if x != nil {
+		return x.CsrDer
+	}
+	return nil
+}
+
+// RenewCertificateRequest rotates an existing
+// registered client certificate.
+//
+// The caller must present its registered certificate
+// through TLS and authenticate using its agent token.
+type RenewCertificateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeviceId      string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	CsrDer        []byte                 `protobuf:"bytes,2,opt,name=csr_der,json=csrDer,proto3" json:"csr_der,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenewCertificateRequest) Reset() {
+	*x = RenewCertificateRequest{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewCertificateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewCertificateRequest) ProtoMessage() {}
+
+func (x *RenewCertificateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewCertificateRequest.ProtoReflect.Descriptor instead.
+func (*RenewCertificateRequest) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *RenewCertificateRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *RenewCertificateRequest) GetCsrDer() []byte {
+	if x != nil {
+		return x.CsrDer
+	}
+	return nil
+}
+
+// AgentCertificateResponse returns the registered
+// public certificate and its persistent generation.
+//
+// The private key is generated and retained by the agent.
+type AgentCertificateResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	DeviceId       string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	InstallationId string                 `protobuf:"bytes,2,opt,name=installation_id,json=installationId,proto3" json:"installation_id,omitempty"`
+	Generation     int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
+	CertificateDer []byte                 `protobuf:"bytes,4,opt,name=certificate_der,json=certificateDer,proto3" json:"certificate_der,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AgentCertificateResponse) Reset() {
+	*x = AgentCertificateResponse{}
+	mi := &file_rackos_v1_agent_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentCertificateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentCertificateResponse) ProtoMessage() {}
+
+func (x *AgentCertificateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_rackos_v1_agent_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentCertificateResponse.ProtoReflect.Descriptor instead.
+func (*AgentCertificateResponse) Descriptor() ([]byte, []int) {
+	return file_rackos_v1_agent_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *AgentCertificateResponse) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *AgentCertificateResponse) GetInstallationId() string {
+	if x != nil {
+		return x.InstallationId
+	}
+	return ""
+}
+
+func (x *AgentCertificateResponse) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *AgentCertificateResponse) GetCertificateDer() []byte {
+	if x != nil {
+		return x.CertificateDer
+	}
+	return nil
+}
+
 var File_rackos_v1_agent_proto protoreflect.FileDescriptor
 
 const file_rackos_v1_agent_proto_rawDesc = "" +
@@ -2101,19 +2288,34 @@ const file_rackos_v1_agent_proto_rawDesc = "" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x1b\n" +
 	"\tsample_id\x18\x02 \x01(\tR\bsampleId\x12;\n" +
 	"\vreceived_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt*\xcd\x01\n" +
+	"receivedAt\"S\n" +
+	"\x1bProvisionCertificateRequest\x12\x1b\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x17\n" +
+	"\acsr_der\x18\x02 \x01(\fR\x06csrDer\"O\n" +
+	"\x17RenewCertificateRequest\x12\x1b\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x17\n" +
+	"\acsr_der\x18\x02 \x01(\fR\x06csrDer\"\xa9\x01\n" +
+	"\x18AgentCertificateResponse\x12\x1b\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12'\n" +
+	"\x0finstallation_id\x18\x02 \x01(\tR\x0einstallationId\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x03 \x01(\x03R\n" +
+	"generation\x12'\n" +
+	"\x0fcertificate_der\x18\x04 \x01(\fR\x0ecertificateDer*\xcd\x01\n" +
 	"\x0fEnrollmentState\x12 \n" +
 	"\x1cENROLLMENT_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18ENROLLMENT_STATE_PENDING\x10\x01\x12\x1d\n" +
 	"\x19ENROLLMENT_STATE_APPROVED\x10\x02\x12\x1d\n" +
 	"\x19ENROLLMENT_STATE_REJECTED\x10\x03\x12\x1c\n" +
 	"\x18ENROLLMENT_STATE_EXPIRED\x10\x04\x12\x1e\n" +
-	"\x1aENROLLMENT_STATE_COMPLETED\x10\x052\xf2\x04\n" +
+	"\x1aENROLLMENT_STATE_COMPLETED\x10\x052\xb4\x06\n" +
 	"\fAgentService\x12=\n" +
 	"\x06Enroll\x12\x18.rackos.v1.EnrollRequest\x1a\x19.rackos.v1.EnrollResponse\x12[\n" +
 	"\x10SubmitEnrollment\x12\".rackos.v1.SubmitEnrollmentRequest\x1a#.rackos.v1.EnrollmentStatusResponse\x12a\n" +
 	"\x13GetEnrollmentStatus\x12%.rackos.v1.GetEnrollmentStatusRequest\x1a#.rackos.v1.EnrollmentStatusResponse\x12a\n" +
-	"\x12CompleteEnrollment\x12$.rackos.v1.CompleteEnrollmentRequest\x1a%.rackos.v1.CompleteEnrollmentResponse\x12F\n" +
+	"\x12CompleteEnrollment\x12$.rackos.v1.CompleteEnrollmentRequest\x1a%.rackos.v1.CompleteEnrollmentResponse\x12c\n" +
+	"\x14ProvisionCertificate\x12&.rackos.v1.ProvisionCertificateRequest\x1a#.rackos.v1.AgentCertificateResponse\x12[\n" +
+	"\x10RenewCertificate\x12\".rackos.v1.RenewCertificateRequest\x1a#.rackos.v1.AgentCertificateResponse\x12F\n" +
 	"\tHeartbeat\x12\x1b.rackos.v1.HeartbeatRequest\x1a\x1c.rackos.v1.HeartbeatResponse\x12X\n" +
 	"\x0fReportInventory\x12!.rackos.v1.ReportInventoryRequest\x1a\".rackos.v1.ReportInventoryResponse\x12^\n" +
 	"\x11ReportPerformance\x12#.rackos.v1.ReportPerformanceRequest\x1a$.rackos.v1.ReportPerformanceResponseB<Z:github.com/tschleining/rackos/api/proto/rackos/v1;rackosv1b\x06proto3"
@@ -2131,7 +2333,7 @@ func file_rackos_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_rackos_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_rackos_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_rackos_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_rackos_v1_agent_proto_goTypes = []any{
 	(EnrollmentState)(0),                  // 0: rackos.v1.EnrollmentState
 	(*DeviceInfo)(nil),                    // 1: rackos.v1.DeviceInfo
@@ -2160,15 +2362,18 @@ var file_rackos_v1_agent_proto_goTypes = []any{
 	(*NetworkInterfaceRate)(nil),          // 24: rackos.v1.NetworkInterfaceRate
 	(*ReportPerformanceRequest)(nil),      // 25: rackos.v1.ReportPerformanceRequest
 	(*ReportPerformanceResponse)(nil),     // 26: rackos.v1.ReportPerformanceResponse
-	(*timestamppb.Timestamp)(nil),         // 27: google.protobuf.Timestamp
+	(*ProvisionCertificateRequest)(nil),   // 27: rackos.v1.ProvisionCertificateRequest
+	(*RenewCertificateRequest)(nil),       // 28: rackos.v1.RenewCertificateRequest
+	(*AgentCertificateResponse)(nil),      // 29: rackos.v1.AgentCertificateResponse
+	(*timestamppb.Timestamp)(nil),         // 30: google.protobuf.Timestamp
 }
 var file_rackos_v1_agent_proto_depIdxs = []int32{
 	1,  // 0: rackos.v1.EnrollRequest.device:type_name -> rackos.v1.DeviceInfo
 	1,  // 1: rackos.v1.SubmitEnrollmentRequest.device:type_name -> rackos.v1.DeviceInfo
 	0,  // 2: rackos.v1.EnrollmentStatusResponse.state:type_name -> rackos.v1.EnrollmentState
-	27, // 3: rackos.v1.EnrollmentStatusResponse.expires_at:type_name -> google.protobuf.Timestamp
+	30, // 3: rackos.v1.EnrollmentStatusResponse.expires_at:type_name -> google.protobuf.Timestamp
 	11, // 4: rackos.v1.ReportInventoryRequest.inventory:type_name -> rackos.v1.HardwareInventory
-	27, // 5: rackos.v1.PerformanceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
+	30, // 5: rackos.v1.PerformanceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
 	15, // 6: rackos.v1.PerformanceSnapshot.cpu:type_name -> rackos.v1.CPUPerformance
 	16, // 7: rackos.v1.PerformanceSnapshot.memory:type_name -> rackos.v1.MemoryPerformance
 	17, // 8: rackos.v1.PerformanceSnapshot.storage:type_name -> rackos.v1.StoragePerformance
@@ -2180,23 +2385,27 @@ var file_rackos_v1_agent_proto_depIdxs = []int32{
 	23, // 14: rackos.v1.NetworkPerformance.interfaces:type_name -> rackos.v1.NetworkInterfacePerformance
 	24, // 15: rackos.v1.NetworkPerformance.interface_rates:type_name -> rackos.v1.NetworkInterfaceRate
 	14, // 16: rackos.v1.ReportPerformanceRequest.snapshot:type_name -> rackos.v1.PerformanceSnapshot
-	27, // 17: rackos.v1.ReportPerformanceResponse.received_at:type_name -> google.protobuf.Timestamp
+	30, // 17: rackos.v1.ReportPerformanceResponse.received_at:type_name -> google.protobuf.Timestamp
 	2,  // 18: rackos.v1.AgentService.Enroll:input_type -> rackos.v1.EnrollRequest
 	4,  // 19: rackos.v1.AgentService.SubmitEnrollment:input_type -> rackos.v1.SubmitEnrollmentRequest
 	5,  // 20: rackos.v1.AgentService.GetEnrollmentStatus:input_type -> rackos.v1.GetEnrollmentStatusRequest
 	7,  // 21: rackos.v1.AgentService.CompleteEnrollment:input_type -> rackos.v1.CompleteEnrollmentRequest
-	9,  // 22: rackos.v1.AgentService.Heartbeat:input_type -> rackos.v1.HeartbeatRequest
-	12, // 23: rackos.v1.AgentService.ReportInventory:input_type -> rackos.v1.ReportInventoryRequest
-	25, // 24: rackos.v1.AgentService.ReportPerformance:input_type -> rackos.v1.ReportPerformanceRequest
-	3,  // 25: rackos.v1.AgentService.Enroll:output_type -> rackos.v1.EnrollResponse
-	6,  // 26: rackos.v1.AgentService.SubmitEnrollment:output_type -> rackos.v1.EnrollmentStatusResponse
-	6,  // 27: rackos.v1.AgentService.GetEnrollmentStatus:output_type -> rackos.v1.EnrollmentStatusResponse
-	8,  // 28: rackos.v1.AgentService.CompleteEnrollment:output_type -> rackos.v1.CompleteEnrollmentResponse
-	10, // 29: rackos.v1.AgentService.Heartbeat:output_type -> rackos.v1.HeartbeatResponse
-	13, // 30: rackos.v1.AgentService.ReportInventory:output_type -> rackos.v1.ReportInventoryResponse
-	26, // 31: rackos.v1.AgentService.ReportPerformance:output_type -> rackos.v1.ReportPerformanceResponse
-	25, // [25:32] is the sub-list for method output_type
-	18, // [18:25] is the sub-list for method input_type
+	27, // 22: rackos.v1.AgentService.ProvisionCertificate:input_type -> rackos.v1.ProvisionCertificateRequest
+	28, // 23: rackos.v1.AgentService.RenewCertificate:input_type -> rackos.v1.RenewCertificateRequest
+	9,  // 24: rackos.v1.AgentService.Heartbeat:input_type -> rackos.v1.HeartbeatRequest
+	12, // 25: rackos.v1.AgentService.ReportInventory:input_type -> rackos.v1.ReportInventoryRequest
+	25, // 26: rackos.v1.AgentService.ReportPerformance:input_type -> rackos.v1.ReportPerformanceRequest
+	3,  // 27: rackos.v1.AgentService.Enroll:output_type -> rackos.v1.EnrollResponse
+	6,  // 28: rackos.v1.AgentService.SubmitEnrollment:output_type -> rackos.v1.EnrollmentStatusResponse
+	6,  // 29: rackos.v1.AgentService.GetEnrollmentStatus:output_type -> rackos.v1.EnrollmentStatusResponse
+	8,  // 30: rackos.v1.AgentService.CompleteEnrollment:output_type -> rackos.v1.CompleteEnrollmentResponse
+	29, // 31: rackos.v1.AgentService.ProvisionCertificate:output_type -> rackos.v1.AgentCertificateResponse
+	29, // 32: rackos.v1.AgentService.RenewCertificate:output_type -> rackos.v1.AgentCertificateResponse
+	10, // 33: rackos.v1.AgentService.Heartbeat:output_type -> rackos.v1.HeartbeatResponse
+	13, // 34: rackos.v1.AgentService.ReportInventory:output_type -> rackos.v1.ReportInventoryResponse
+	26, // 35: rackos.v1.AgentService.ReportPerformance:output_type -> rackos.v1.ReportPerformanceResponse
+	27, // [27:36] is the sub-list for method output_type
+	18, // [18:27] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name
@@ -2214,7 +2423,7 @@ func file_rackos_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rackos_v1_agent_proto_rawDesc), len(file_rackos_v1_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   26,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
