@@ -80,6 +80,10 @@ import {
   ConnectorMutationProvider,
 } from "./features/connectors/ConnectorMutationProvider";
 
+import {
+  DiscoveryPage,
+} from "./pages/DiscoveryPage";
+
 const PerformancePage = lazy(
   () =>
     import("./pages/PerformancePage").then(
@@ -169,6 +173,10 @@ export default function App() {
             element={<ConnectorsPage />}
           />
 
+          <Route
+            path="discovery"
+            element={<DiscoveryPage />}
+          />
           <Route
             path="enrollments"
             element={<EnrollmentsPage />}
