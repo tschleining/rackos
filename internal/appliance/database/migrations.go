@@ -306,6 +306,9 @@ var migrations = []string{
 
 	// Migration 018: Connector administration audit events.
 	migration018ConnectorAudit,
+
+	// Migration 019: Infrastructure discovery jobs.
+	migration019Discovery,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
