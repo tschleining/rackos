@@ -92,7 +92,7 @@ func TestAgentClientEnrollment(t *testing.T) {
 	}
 	defer db.Close()
 
-	const installationID = "client-test-appliance"
+	const installationID = "00000000-0000-4000-8000-000000000001"
 
 	tlsConfig, err := pki.LoadOrCreate(
 		dir,
@@ -109,9 +109,21 @@ func TestAgentClientEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dir,
+		installationID,
+		tlsConfig,
+	)
+
 	server := grpcserver.New(
 		tlsConfig,
-		agentservice.New(db, installationID),
+		agentservice.NewWithCertificateRegistry(
+			db,
+			installationID,
+			registry,
+		),
 	)
 
 	listener, err := grpcserver.Listen("127.0.0.1:0")
@@ -190,6 +202,25 @@ func TestAgentClientEnrollment(t *testing.T) {
 		device.Architecture != runtime.GOARCH {
 		t.Fatal("incorrect enrolled device information")
 	}
+
+	certificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		connection.service,
+		installationID,
+		deviceID,
+		token,
+	)
+
+	connection, err = NewWithCertificate(
+		listener.Addr().String(),
+		caPEM,
+		certificate,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
 
 	// Simulate an offline device.
 	_, err = db.ExecContext(

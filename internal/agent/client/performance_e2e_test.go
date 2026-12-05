@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -124,12 +125,20 @@ func startPerformanceE2EAppliance(
 		t.Fatal(err)
 	}
 
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dir,
+		installationID,
+		tlsConfig,
+	)
+
 	service := &performanceE2EService{
-		Service: agentservice.New(
+		Service: agentservice.NewWithCertificateRegistry(
 			db,
 			installationID,
+			registry,
 		),
-
 		dropFirstAcknowledgement: dropAcknowledgement,
 	}
 
@@ -418,6 +427,26 @@ func TestPerformanceEndToEndNativeCollection(
 		connection,
 	)
 
+	agentDir := filepath.Join(
+		t.TempDir(),
+		"agent",
+	)
+
+	if err := state.Save(
+		agentDir,
+		saved,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	connection = newPerformanceE2ECertifiedClient(
+		t,
+		ctx,
+		agentDir,
+		appliance.address,
+		saved,
+	)
+
 	collectionCtx, collectionCancel :=
 		context.WithTimeout(
 			ctx,
@@ -537,6 +566,14 @@ func TestPerformanceEndToEndRestartAndRetry(
 			); err != nil {
 				t.Fatal(err)
 			}
+
+			connection = newPerformanceE2ECertifiedClient(
+				t,
+				ctx,
+				agentDir,
+				appliance.address,
+				saved,
+			)
 
 			snapshot := testPerformanceConversionSnapshot()
 
@@ -674,10 +711,12 @@ func TestPerformanceEndToEndRestartAndRetry(
 			// A new ephemeral port is used for the
 			// restarted test appliance. Trust remains
 			// anchored to the originally saved CA.
-			connection := newPerformanceE2EClient(
+			connection := newPerformanceE2ECertifiedClient(
 				t,
+				ctx,
+				agentDir,
 				appliance.address,
-				[]byte(saved.CAPEM),
+				saved,
 			)
 
 			before := readPerformanceE2ERow(
@@ -850,4 +889,91 @@ func TestPerformanceEndToEndRestartAndRetry(
 			)
 		},
 	)
+}
+func newPerformanceE2ECertifiedClient(
+	t *testing.T,
+	ctx context.Context,
+	dir string,
+	address string,
+	enrolled state.State,
+) *Client {
+	t.Helper()
+
+	release, err := state.LockEnrollment(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = release()
+	}()
+
+	saved, err := state.LoadCertificateState(
+		dir,
+		enrolled,
+	)
+
+	switch {
+	case err == nil:
+
+	case errors.Is(err, os.ErrNotExist):
+		pending, err :=
+			state.NewCertificateRequest()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		saved = state.CertificateState{
+			InstallationID: enrolled.InstallationID,
+			DeviceID:       enrolled.DeviceID,
+			Pending:        pending,
+		}
+
+		if err := state.SaveCertificateState(
+			dir,
+			enrolled,
+			saved,
+		); err != nil {
+			t.Fatal(err)
+		}
+
+	default:
+		t.Fatal(err)
+	}
+
+	if saved.Current == nil ||
+		saved.Pending != nil {
+		if err := acquireCertificate(
+			ctx,
+			dir,
+			address,
+			enrolled,
+			&saved,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pair, err := saved.Current.TLSCertificate(
+		enrolled,
+		time.Now(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	connection, err := NewWithCertificate(
+		address,
+		[]byte(enrolled.CAPEM),
+		pair,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = connection.Close()
+	})
+
+	return connection
 }

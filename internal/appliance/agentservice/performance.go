@@ -6,7 +6,6 @@ import (
 	"time"
 
 	rackosv1 "github.com/tschleining/rackos/api/proto/rackos/v1"
-	"github.com/tschleining/rackos/internal/appliance/credentials"
 	"github.com/tschleining/rackos/internal/appliance/performance"
 
 	"google.golang.org/grpc/codes"
@@ -61,23 +60,13 @@ func (s *Service) ReportPerformance(
 
 	// Authenticate within the same transaction used
 	// to persist the performance snapshot.
-	if err := credentials.Authenticate(
+	if err := s.authenticateAgent(
 		ctx,
 		tx,
 		deviceID,
 		token,
 	); err != nil {
-		if errors.Is(
-			err,
-			credentials.ErrUnauthenticated,
-		) {
-			return nil, status.Error(
-				codes.Unauthenticated,
-				"invalid agent credentials",
-			)
-		}
-
-		return nil, internalError(ctx)
+		return nil, err
 	}
 
 	repository := performance.NewRepository(

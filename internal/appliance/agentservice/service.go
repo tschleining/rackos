@@ -3,7 +3,6 @@ package agentservice
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"time"
 
@@ -91,17 +90,13 @@ func (s *Service) Heartbeat(
 	}
 	defer tx.Rollback()
 
-	if err := credentials.Authenticate(
-		ctx, tx, deviceID, token,
+	if err := s.authenticateAgent(
+		ctx,
+		tx,
+		deviceID,
+		token,
 	); err != nil {
-		if errors.Is(err, credentials.ErrUnauthenticated) {
-			return nil, status.Error(
-				codes.Unauthenticated,
-				"invalid agent credentials",
-			)
-		}
-
-		return nil, internalError(ctx)
+		return nil, err
 	}
 
 	repository := s.repository.WithTx(tx)

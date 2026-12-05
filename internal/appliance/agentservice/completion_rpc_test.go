@@ -414,17 +414,28 @@ func TestCompleteEnrollmentRPC(t *testing.T) {
 	}
 
 	t.Run("activated monitoring credential", func(t *testing.T) {
-		result, err := service.Heartbeat(
-			agentCtx, heartbeat,
-		)
-
-		if err != nil {
+		if err := credentials.Authenticate(
+			ctx,
+			db,
+			response.GetDeviceId(),
+			agentToken,
+		); err != nil {
 			t.Fatal(err)
 		}
 
-		if result.GetHeartbeatIntervalSeconds() !=
-			HeartbeatIntervalSeconds {
-			t.Fatal("incorrect heartbeat interval")
+		// Enrollment activates the bearer credential,
+		// but telemetry additionally requires a
+		// registered TLS client certificate.
+		_, err := service.Heartbeat(
+			agentCtx,
+			heartbeat,
+		)
+
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf(
+				"bearer-only heartbeat accepted: %v",
+				err,
+			)
 		}
 	})
 

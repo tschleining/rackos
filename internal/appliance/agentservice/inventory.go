@@ -6,7 +6,6 @@ import (
 	"time"
 
 	rackosv1 "github.com/tschleining/rackos/api/proto/rackos/v1"
-	"github.com/tschleining/rackos/internal/appliance/credentials"
 	"github.com/tschleining/rackos/internal/appliance/inventory"
 
 	"google.golang.org/grpc/codes"
@@ -57,17 +56,13 @@ func (s *Service) ReportInventory(
 
 	// Authenticate within the same transaction used
 	// to persist the inventory snapshot.
-	if err := credentials.Authenticate(
-		ctx, tx, deviceID, token,
+	if err := s.authenticateAgent(
+		ctx,
+		tx,
+		deviceID,
+		token,
 	); err != nil {
-		if errors.Is(err, credentials.ErrUnauthenticated) {
-			return nil, status.Error(
-				codes.Unauthenticated,
-				"invalid agent credentials",
-			)
-		}
-
-		return nil, internalError(ctx)
+		return nil, err
 	}
 
 	snapshot := req.GetInventory()

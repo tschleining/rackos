@@ -438,6 +438,119 @@ func TestAgentCertificateRPCs(t *testing.T) {
 		t.Fatal("incorrect recovered registration")
 	}
 
+	assertTelemetryDenied := func(
+		rpc rackosv1.AgentServiceClient,
+		requestCtx context.Context,
+	) {
+		t.Helper()
+
+		_, err := rpc.Heartbeat(
+			requestCtx,
+			&rackosv1.HeartbeatRequest{
+				DeviceId: certificateRPCDeviceID,
+			},
+		)
+
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf(
+				"heartbeat authentication failed: %v",
+				err,
+			)
+		}
+
+		_, err = rpc.ReportInventory(
+			requestCtx,
+			&rackosv1.ReportInventoryRequest{
+				DeviceId: certificateRPCDeviceID,
+			},
+		)
+
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf(
+				"inventory authentication failed: %v",
+				err,
+			)
+		}
+
+		_, err = rpc.ReportPerformance(
+			requestCtx,
+			&rackosv1.ReportPerformanceRequest{
+				DeviceId: certificateRPCDeviceID,
+			},
+		)
+
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf(
+				"performance authentication failed: %v",
+				err,
+			)
+		}
+	}
+
+	// A valid bearer credential without a client
+	// certificate must not authorize telemetry.
+	assertTelemetryDenied(
+		bootstrap,
+		authenticated,
+	)
+
+	// A registered certificate without its bearer
+	// credential must not authorize telemetry.
+	assertTelemetryDenied(
+		mutual,
+		ctx,
+	)
+
+	// A correctly signed but unregistered certificate
+	// must not authorize telemetry.
+	unregisteredCSR, unregisteredKey :=
+		certificateRPCCSR(t)
+
+	unregistered, err := issuer.Issue(
+		certificateRPCDeviceID,
+		unregisteredCSR,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	unregisteredPair := tls.Certificate{
+		Certificate: [][]byte{
+			unregistered.Raw,
+		},
+		PrivateKey: unregisteredKey,
+		Leaf:       unregistered,
+	}
+
+	unregisteredClient := certificateRPCClient(
+		t,
+		address,
+		roots,
+		&unregisteredPair,
+	)
+
+	assertTelemetryDenied(
+		unregisteredClient,
+		authenticated,
+	)
+
+	// Both valid credentials authorize heartbeat.
+	heartbeat, err := mutual.Heartbeat(
+		authenticated,
+		&rackosv1.HeartbeatRequest{
+			DeviceId: certificateRPCDeviceID,
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if heartbeat.GetHeartbeatIntervalSeconds() !=
+		HeartbeatIntervalSeconds {
+		t.Fatal("incorrect heartbeat acknowledgement")
+	}
+
 	// Revoke the credential while the mutual
 	// TLS connection is still established.
 	if err := credentials.Revoke(
@@ -447,6 +560,13 @@ func TestAgentCertificateRPCs(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+
+	// Revocation must take effect without requiring
+	// the existing TLS connection to be closed.
+	assertTelemetryDenied(
+		mutual,
+		authenticated,
+	)
 
 	_, err = mutual.RenewCertificate(
 		authenticated,
