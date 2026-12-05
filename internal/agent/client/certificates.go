@@ -117,12 +117,6 @@ func (c *Client) RequestCertificate(
 		return nil, ErrInvalidCertificateResponse
 	}
 
-	if !pair.Leaf.NotAfter.After(
-		now.Add(state.CertificateRenewBefore),
-	) {
-		return nil, ErrInvalidCertificateResponse
-	}
-
 	if pair.Leaf.NotAfter.After(
 		now.Add(30*24*time.Hour + 5*time.Minute),
 	) {

@@ -26,6 +26,12 @@ func RunWithCertificates(
 	enrolled state.State,
 	logger *slog.Logger,
 ) error {
+	if err := state.CleanupCertificateArtifacts(
+		dir,
+		enrolled,
+	); err != nil {
+		return err
+	}
 	saved, err := state.LoadCertificateState(
 		dir,
 		enrolled,
