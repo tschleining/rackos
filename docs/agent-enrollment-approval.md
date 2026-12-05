@@ -417,6 +417,13 @@ The agent CLI must hold the enrollment lock while creating, resuming, or finaliz
 
 Enrollment locking is supported on Linux and macOS.
 
+The agent monitoring command also holds the exclusive
+state directory lock throughout its certificate
+and monitoring lifecycle.
+
+Concurrent monitoring processes using the same state
+directory are rejected.
+
 ### Completed State Publication
 
 The agent validates the appliance's completion response before publishing completed local state.
@@ -649,8 +656,6 @@ Tests must verify:
 
 ## Out of Scope
 
-- Mutual TLS client authentication.
-- Automatic agent certificate renewal.
 - Automatic monitoring credential rotation.
 - Network discovery.
 - Bulk enrollment approval.
@@ -1026,10 +1031,11 @@ private state directory:
 
 | File | Purpose |
 | --- | --- |
+| agent-tls.json | Registered client certificate, private key, generation, and pending certificate credentials |
 | pending-enrollment.json | Original enrollment request and recovery credentials |
 | enrollment-binding.json | Persistent appliance identity and enrollment deadline |
 | agent.json | Completed device identity and monitoring credential |
-| .enrollment.lock | Exclusive enrollment operation lock |
+| .enrollment.lock | Exclusive enrollment and agent certificate lifecycle lock |
 
 Pending enrollment and identity binding files require
 0600 permissions.
@@ -1039,6 +1045,9 @@ Read-only private completed state files remain supported.
 
 Credential-bearing state files are limited to 256 KiB.
 The enrollment identity binding is limited to 4 KiB.
+
+Certificate credential state requires mode 0600 and
+is limited to 64 KiB.
 
 State readers reject symbolic links, nonregular files,
 insecure permissions, and oversized documents.
@@ -1141,8 +1150,9 @@ Automatic artifact cleanup does not remove or modify
 authoritative pending or completed agent state.
 
 Temporary filenames using the reserved prefixes
-.pending-enrollment-, .enrollment-binding-, and .agent-
-followed by a decimal suffix are reserved for RackOS.
+.pending-enrollment-, .enrollment-binding-, .agent-,
+and .agent-tls- followed by a decimal suffix are
+reserved for RackOS.
 
 Administrators must not store unrelated files using
 these reserved names.
@@ -1276,3 +1286,22 @@ original decision mutation.
 
 The original agent must subsequently complete enrollment
 using its existing persisted recovery state.
+
+## Post-Enrollment Certificate Authentication
+
+Successful enrollment establishes the registered device
+identity and activates its bearer credential.
+
+The agent monitoring command automatically establishes
+the registered client certificate before initiating
+heartbeat, inventory, or performance reporting.
+
+Enrollment completion does not itself return a client
+certificate or transmit an agent private key.
+
+Existing completed enrollment state remains compatible
+with the certificate provisioning workflow.
+
+Client certificate provisioning, automatic renewal,
+credential recovery, and telemetry authorization are
+documented in [Agent Protocol](agent-protocol.md).

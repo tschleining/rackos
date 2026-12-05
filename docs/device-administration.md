@@ -70,7 +70,15 @@ Revocation invalidates the device's existing agent credential.
 The device registration and historical timestamps are
 preserved.
 
-Subsequent authenticated agent requests are rejected.
+Subsequent authenticated agent requests are rejected,
+including requests sent over existing mutually
+authenticated TLS connections.
+
+Revocation also prevents certificate provisioning
+and renewal.
+
+A previously issued client certificate cannot bypass
+bearer credential revocation.
 
 The agent terminates when authentication is rejected and
 requires administrator intervention.
@@ -97,9 +105,13 @@ its associated agent credential.
 The `--confirm` flag is required to prevent accidental
 removal.
 
-SQLite foreign key cascading ensures that associated
-credentials, inventory, and historical performance records
-are deleted with the device registration.
+An agent whose registered certificate has expired or
+whose private key has been lost also requires fresh
+enrollment when certificate recovery is no longer
+possible.
+
+Deleting local certificate state does not reset the
+appliance's registered certificate identity.
 
 Removal cannot be undone.
 
@@ -114,6 +126,14 @@ and completion retries cannot recreate the registration.
 An agent whose credential has been revoked or whose
 registration has been removed requires fresh enrollment
 to reconnect.
+
+An agent whose registered certificate has expired or
+whose private key has been lost also requires fresh
+enrollment when certificate recovery is no longer
+possible.
+
+Deleting local certificate state does not reset the
+appliance's registered certificate identity.
 
 A new invitation, a new agent state directory, and explicit
 administrator approval are required.
@@ -229,7 +249,9 @@ for interrupted enrollment recovery and local state security.
 - No browser-based device revocation or removal.
 - No comprehensive audit coverage for local device
   administration commands.
-- No credential restoration or automatic rotation command.
+- No revoked credential restoration.
+- No automatic agent bearer credential rotation.
+- No administrative certificate reset command.
 - No bulk device administration or enrollment approval.
 - No remote management access.
 - Appliance shutdown before destructive device operations

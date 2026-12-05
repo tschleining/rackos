@@ -273,9 +273,20 @@ replacement identities or credentials.
 Rejected or expired requests support explicit local recovery
 after authenticated verification of their terminal state.
 
-The appliance uses verified TLS and individual agent bearer
-credentials. Mutual TLS and automatic agent credential renewal
-remain planned capabilities.
+The appliance requires mutually authenticated TLS 1.3 and
+individual agent bearer credentials for heartbeat, hardware
+inventory, and performance reporting.
+
+Agents automatically provision their client certificates
+after enrollment, securely persist their private keys,
+and renew certificates before expiration.
+
+Existing enrolled agents can establish certificate
+credentials without repeating enrollment when upgraded
+alongside the appliance.
+
+See [Agent Protocol](docs/agent-protocol.md) for certificate
+authentication, renewal, and recovery behavior.
 
 See [Agent Enrollment Approval](docs/agent-enrollment-approval.md)
 for the complete lifecycle, security guarantees, and recovery behavior.
@@ -294,7 +305,7 @@ Development roadmap
 - [x] Implement the versioned agent protocol and native Linux/macOS collectors
 - [x] Implement secure invitation-based enrollment, administrator approval and credential revocation
 - [x] Harden enrollment expiration, interruption recovery and console decision handling
-- [ ] Implement mutual TLS and automatic agent credential renewal
+- [x] Implement mutual TLS and automatic agent credential renewal
 - [x] Display connected agents and basic host metrics in the web console
 - [ ] Create the touch-optimized 1U panel interface
 - [x] Establish the appliance-native monitoring foundation
@@ -899,14 +910,22 @@ The currently implemented security controls include:
 - Suppression of deleted monitoring check information.
 - Cancellation of outstanding monitoring requests on session retirement.
 - Isolation of obsolete monitoring operation completions.
+- Mandatory mutual TLS for agent telemetry.
+- Appliance-bound and device-bound client certificate identities.
+- Locally generated ECDSA P-256 agent private keys.
+- Persistent certificate registration and generation tracking.
+- Automatic agent certificate renewal with fresh private keys.
+- Idempotent certificate provisioning and renewal recovery.
+- Atomic certificate credential state publication.
+- Transactional certificate and bearer credential authorization.
+- Revocation enforcement on established agent TLS connections.
+- Exclusive agent lifecycle ownership of local credentials.
 
 Remote management access must remain disabled.
 
 Planned security capabilities include:
 
 - Operation-specific administrator authorization.
-- Mutually authenticated agent TLS.
-- Automatic agent credential renewal.
 - Permission-scoped integrations.
 - Isolation for untrusted extensions.
 - Broader administrative action auditing.
@@ -957,7 +976,7 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Network interface identity and counter regression handling.
 - Unified CPU, memory, storage, and network performance snapshots.
 - Versioned Protocol Buffers performance reporting.
-- Authenticated performance reporting over verified TLS.
+- Authenticated performance reporting over mutual TLS.
 - Automatic periodic performance collection.
 - Transactional SQLite historical performance storage.
 - Cryptographically random performance sample identities.
@@ -1147,3 +1166,9 @@ The RackOS name is a working name and requires a trademark/name clearance review
 - Monitoring authentication and session isolation regression tests.
 - Verified HTTPS native monitoring browser lifecycle tests.
 - Integrated monitoring destination policy rejection tests.
+- Mutually authenticated agent heartbeat, inventory, and performance reporting.
+- Automatic agent certificate provisioning and renewal.
+- Persistent client certificate registration and generation tracking.
+- Crash-safe certificate credential storage and recovery.
+- Recovery from interrupted certificate provisioning and renewal.
+- Automatic monitoring connection replacement following certificate renewal.
