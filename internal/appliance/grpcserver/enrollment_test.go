@@ -34,7 +34,8 @@ func TestLiveAgentEnrollment(t *testing.T) {
 	defer cancel()
 
 	dataDir := t.TempDir()
-	installationID := "test-appliance"
+	installationID :=
+		"00000000-0000-4000-8000-000000000001"
 
 	db, err := database.Open(ctx, dataDir)
 	if err != nil {
@@ -62,7 +63,19 @@ func TestLiveAgentEnrollment(t *testing.T) {
 		t.Fatal("invalid trusted CA")
 	}
 
-	service := agentservice.New(db, installationID)
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dataDir,
+		installationID,
+		tlsConfig,
+	)
+
+	service := agentservice.NewWithCertificateRegistry(
+		db,
+		installationID,
+		registry,
+	)
 	server := New(tlsConfig, service)
 	defer server.server.Stop()
 
@@ -304,6 +317,38 @@ func TestLiveAgentEnrollment(t *testing.T) {
 	}
 
 	agentCtx := withToken(agentToken)
+
+	// A valid bearer credential alone must no
+	// longer authorize an enrolled agent heartbeat.
+	_, err = client.Heartbeat(agentCtx, heartbeat)
+
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf(
+			"bearer-only heartbeat accepted: %v",
+			err,
+		)
+	}
+
+	certificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		client,
+		installationID,
+		deviceID,
+		agentToken,
+	)
+
+	mutualConnection := testutil.AgentCertificateConnection(
+		t,
+		listener.Addr().String(),
+		caPEM,
+		certificate,
+	)
+	defer mutualConnection.Close()
+
+	client = rackosv1.NewAgentServiceClient(
+		mutualConnection,
+	)
 
 	// Reject valid credentials used with another device ID.
 	_, err = client.Heartbeat(

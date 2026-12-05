@@ -309,6 +309,9 @@ var migrations = []string{
 
 	// Migration 019: Infrastructure discovery jobs.
 	migration019Discovery,
+
+	// Migration 020: Persistent agent certificates.
+	migration020AgentCertificates,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

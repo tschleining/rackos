@@ -3,7 +3,6 @@ package agentservice
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"time"
 
@@ -24,19 +23,33 @@ const (
 type Service struct {
 	rackosv1.UnimplementedAgentServiceServer
 
-	db             *sql.DB
-	repository     *devices.Repository
-	installationID string
+	db                  *sql.DB
+	repository          *devices.Repository
+	installationID      string
+	certificateRegistry *credentials.CertificateRegistry
 }
 
 func New(
 	db *sql.DB,
 	installationID string,
 ) *Service {
+	return NewWithCertificateRegistry(
+		db,
+		installationID,
+		nil,
+	)
+}
+
+func NewWithCertificateRegistry(
+	db *sql.DB,
+	installationID string,
+	registry *credentials.CertificateRegistry,
+) *Service {
 	return &Service{
-		db:             db,
-		repository:     devices.NewRepository(db),
-		installationID: installationID,
+		db:                  db,
+		repository:          devices.NewRepository(db),
+		installationID:      installationID,
+		certificateRegistry: registry,
 	}
 }
 
@@ -77,17 +90,13 @@ func (s *Service) Heartbeat(
 	}
 	defer tx.Rollback()
 
-	if err := credentials.Authenticate(
-		ctx, tx, deviceID, token,
+	if err := s.authenticateAgent(
+		ctx,
+		tx,
+		deviceID,
+		token,
 	); err != nil {
-		if errors.Is(err, credentials.ErrUnauthenticated) {
-			return nil, status.Error(
-				codes.Unauthenticated,
-				"invalid agent credentials",
-			)
-		}
-
-		return nil, internalError(ctx)
+		return nil, err
 	}
 
 	repository := s.repository.WithTx(tx)

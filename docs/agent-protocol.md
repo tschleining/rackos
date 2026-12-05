@@ -177,12 +177,15 @@ database errors.
 
 ### Enrollment Compatibility
 
-Existing registered agents continue using their original
-monitoring credentials.
+Existing enrolled agents retain their original device
+identity and monitoring credential.
 
-Heartbeat, inventory reporting, and performance reporting
-do not require reenrollment when upgrading an existing
-compatible installation.
+Compatible upgraded agents automatically provision
+client certificates before beginning telemetry.
+
+Heartbeat, inventory, and performance reporting require
+mutual TLS but do not require repeat enrollment when
+the original credentials remain valid.
 
 Fresh enrollment requires compatible agent and appliance
 versions. New agents must not fall back to legacy immediate
@@ -192,6 +195,244 @@ See [Agent Enrollment Approval](agent-enrollment-approval.md)
 for the complete enrollment lifecycle, transactional
 authorization, clock rollback protection, local recovery,
 and security guarantees.
+
+## Agent Certificate Authentication
+
+RackOS requires mutual TLS for registered agent
+monitoring operations.
+
+Enrollment and initial certificate provisioning use
+server-authenticated TLS 1.3. The appliance requests
+and verifies client certificates when presented.
+
+Individual RPCs enforce their authentication
+requirements.
+
+| RPC | Bearer credential | Client certificate |
+| --- | --- | --- |
+| SubmitEnrollment | Enrollment invitation | Not required |
+| GetEnrollmentStatus | Pending credential | Not required |
+| CompleteEnrollment | Pending credential | Not required |
+| ProvisionCertificate | Agent credential | Not required |
+| RenewCertificate | Agent credential | Required |
+| Heartbeat | Agent credential | Required |
+| ReportInventory | Agent credential | Required |
+| ReportPerformance | Agent credential | Required |
+
+### Certificate Identity
+
+Agent certificates are issued by the existing appliance
+agent certificate authority.
+
+The management HTTPS certificate authority remains
+separate.
+
+Each agent certificate contains a URI subject alternative
+name identifying its appliance installation and device:
+
+    rackos://INSTALLATION_ID/agents/DEVICE_ID
+
+Both identities use canonical UUID version 4 encoding.
+
+Agent certificates use locally generated ECDSA P-256
+keys and are restricted to TLS client authentication.
+
+Agent private keys are never transmitted to the appliance.
+
+### Certificate Provisioning
+
+ProvisionCertificateRequest contains:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| device_id | string | Registered device identity |
+| csr_der | bytes | DER-encoded certificate signing request |
+
+The agent generates its private key and certificate
+signing request locally.
+
+The private key and exact CSR must be durably persisted
+before the request is transmitted.
+
+Initial provisioning authenticates the registered agent's
+existing bearer credential over verified TLS.
+
+The appliance verifies the CSR and determines the
+certificate identity independently of the agent.
+
+An identical provisioning retry recovers the original
+certificate while that registration remains eligible.
+
+A different CSR cannot replace an established
+certificate registration using bearer authentication alone.
+
+Initial provisioning relies on the confidentiality of
+the existing agent bearer credential until the first
+certificate registration has been established.
+
+### Certificate Response
+
+ProvisionCertificate and RenewCertificate return
+AgentCertificateResponse:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| device_id | string | Registered device identity |
+| installation_id | string | Appliance installation identity |
+| generation | int64 | Persistent certificate generation |
+| certificate_der | bytes | DER-encoded client certificate |
+
+The initial certificate generation is one.
+
+Each successful renewal increments the generation.
+
+The response is returned only after the registration
+has been committed.
+
+The agent validates the certificate chain, identity,
+public key, permitted usage, validity period, and
+expected generation before activating the certificate.
+
+### Certificate Lifetime and Renewal
+
+Agent certificates have a nominal lifetime of 30 days,
+subject to the issuing CA's remaining validity.
+
+Automatic renewal begins when seven days or less
+remain before certificate expiration.
+
+RenewCertificateRequest contains the registered device
+identity and a new DER-encoded CSR.
+
+Renewal requires both the existing agent bearer
+credential and a registered TLS client certificate.
+
+Each new certificate generation uses a fresh private key.
+
+The appliance retains the current and immediately
+previous registered certificates.
+
+The previous certificate remains eligible until its
+expiration or replacement by a subsequent rotation,
+subject to credential revocation and registration checks.
+
+This overlap permits recovery when a renewal commits
+but its response is lost.
+
+An identical renewal retry returns the existing
+replacement certificate rather than issuing another.
+
+A previous certificate cannot initiate a different
+renewal operation.
+
+After activating the replacement credentials, the agent
+establishes a new monitoring connection using the
+new certificate.
+
+### Persistent Credential State
+
+The existing agent.json enrollment identity remains
+unchanged.
+
+Agent certificate credentials are stored separately in:
+
+    agent-tls.json
+
+The file contains the current certificate, its private
+key, generation, and any pending private key and CSR.
+
+Certificate state requires a private directory and
+a regular file with mode 0600.
+
+Credential activation and pending request removal are
+published as a single atomic state update.
+
+File and directory synchronization provide durable
+publication before remote requests or local activation.
+
+The agent retains exclusive ownership of its state
+directory while the monitoring lifecycle is running.
+
+Recognized abandoned temporary certificate files are
+reconciled during startup under the same lock.
+
+Corrupt or insecure credential state is not silently
+replaced.
+
+### Telemetry Authorization
+
+The appliance authenticates every telemetry RPC using:
+
+- A verified TLS client certificate.
+- An exact registered certificate identity.
+- The requested registered device identity.
+- The corresponding active agent bearer credential.
+- Current certificate validity and revocation state.
+
+Certificate identity is obtained from the authenticated
+TLS transport, never from arbitrary request metadata.
+
+Authentication and telemetry persistence occur within
+the same database transaction.
+
+Revocation and device removal prevent subsequent
+authenticated operations, including requests sent over
+previously established TLS connections.
+
+Bearer-only telemetry authentication is not supported.
+
+### Certificate RPC Status Codes
+
+| Status | Meaning |
+| --- | --- |
+| OK | Certificate registered or identical retry recovered |
+| Unauthenticated | Invalid or missing agent bearer credential or registered client certificate |
+| InvalidArgument | Invalid certificate request or identity |
+| FailedPrecondition | Registration conflict or renewal not due |
+| Unavailable | Certificate service or transport unavailable |
+| Internal | Sanitized appliance operation failure |
+| Canceled | Operation canceled |
+| DeadlineExceeded | Operation deadline exceeded |
+
+### Upgrade Compatibility
+
+Existing enrolled agents retain their device identity
+and original bearer credential.
+
+On first execution after upgrading, an agent provisions
+its client certificate automatically.
+
+The appliance and agents must run compatible versions
+supporting certificate provisioning and mutual TLS.
+
+Older agents cannot submit bearer-only telemetry to
+an upgraded appliance.
+
+Upgraded agents do not fall back to bearer-only
+monitoring when certificate provisioning fails.
+
+### Recovery and Current Limitations
+
+Interrupted provisioning and renewal reuse the
+persisted private key and exact CSR.
+
+Monitoring pauses while certificate renewal is being
+completed.
+
+Temporary certificate request failures use bounded
+retry backoff.
+
+Expired certificates or lost private keys require
+administrator intervention and fresh enrollment.
+
+Deleting local certificate state does not authorize
+replacement of an existing appliance registration.
+
+Automatic agent bearer credential rotation and automated
+appliance CA replacement are not implemented.
+
+Secure agent certificate state storage is currently
+supported on Linux and macOS.
 
 ## Hardware Inventory Reporting
 
@@ -208,7 +449,8 @@ ReportInventoryRequest contains:
 The existing agent bearer credential must be supplied
 through gRPC authorization metadata.
 
-Reports are transmitted over verified TLS connections.
+Reports are transmitted over mutually authenticated
+TLS 1.3 connections using registered agent certificates.
 
 ### Inventory Fields
 
@@ -279,7 +521,7 @@ newer hardware information.
 | Status | Description |
 | --- | --- |
 | OK | Inventory committed or identical retry accepted |
-| Unauthenticated | Invalid or missing agent credential |
+| Unauthenticated | Invalid or missing agent bearer credential or registered client certificate |
 | InvalidArgument | Invalid inventory snapshot |
 | FailedPrecondition | Snapshot older than stored inventory |
 | AlreadyExists | Conflicting snapshot collection timestamp |
@@ -305,10 +547,11 @@ newer hardware information.
 Inventory reporting is an additive extension to the
 version 1 agent protocol.
 
-Existing enrollment and heartbeat operations remain
-unchanged.
+Inventory reporting requires a registered client
+certificate and an active agent bearer credential.
 
-Older agents can operate without inventory reporting.
+Agents must support the appliance's certificate
+authentication requirements.
 
 
 ### Current Limitations
@@ -392,7 +635,8 @@ through gRPC authorization metadata.
 
     authorization: Bearer AGENT_TOKEN
 
-Reports are transmitted over verified TLS connections.
+Reports are transmitted over mutually authenticated
+TLS 1.3 connections using registered agent certificates.
 
 The appliance authenticates the reporting device
 before validating the performance payload.
@@ -473,7 +717,7 @@ the appliance persisted the report.
 | Status | Description |
 | --- | --- |
 | OK | Sample committed or identical retry accepted |
-| Unauthenticated | Invalid or missing agent credential |
+| Unauthenticated | Invalid or missing agent bearer credential or registered client certificate |
 | InvalidArgument | Invalid performance report |
 | ResourceExhausted | Reporting or transport resource limit exceeded |
 | AlreadyExists | Sample identity conflicts with stored content |
@@ -558,15 +802,19 @@ heartbeat or hardware inventory monitoring.
 
 ### Compatibility
 
-Existing enrollment, heartbeat, and inventory RPCs
-remain unchanged.
+Performance reporting requires mutually authenticated
+TLS and an active agent bearer credential.
 
-Older agents can operate without performance reporting.
+Existing enrolled agents can continue reporting after
+upgrading and provisioning their client certificates.
 
-Newer agents disable performance reporting when an
-older appliance returns Unimplemented.
+Performance reporting does not require repeat enrollment
+when the existing agent identity remains valid.
 
-Performance reporting does not require reenrollment.
+Performance reporting may be disabled when a compatible
+appliance returns Unimplemented for the reporting RPC.
+
+Certificate authentication itself is mandatory.
 
 ### Security
 

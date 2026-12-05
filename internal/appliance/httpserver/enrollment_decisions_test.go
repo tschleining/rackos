@@ -25,6 +25,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/pki"
 	"github.com/tschleining/rackos/internal/appliance/session"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -84,7 +85,7 @@ func TestEnrollmentDecisionHTTP(t *testing.T) {
 	}
 
 	// Start the real agent service with TLS.
-	const installationID = "test-appliance"
+	const installationID = "00000000-0000-4000-8000-000000000001"
 
 	tlsConfig, err := pki.LoadOrCreate(
 		dir,
@@ -106,9 +107,21 @@ func TestEnrollmentDecisionHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dir,
+		installationID,
+		tlsConfig,
+	)
+
 	agentServer := grpcserver.New(
 		tlsConfig,
-		agentservice.New(db, installationID),
+		agentservice.NewWithCertificateRegistry(
+			db,
+			installationID,
+			registry,
+		),
 	)
 
 	listener, err := grpcserver.Listen(
@@ -812,11 +825,62 @@ func TestEnrollmentDecisionHTTP(t *testing.T) {
 	}
 
 	// Verify the registered monitoring credential.
-	monitor, err := agentclient.New(
+	bootstrap, err := agentclient.New(
 		address,
 		caPEM,
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
+	t.Cleanup(func() {
+		_ = bootstrap.Close()
+	})
+
+	enrolled := state.State{
+		ApplianceAddress: address,
+		CAPEM:            string(caPEM),
+		InstallationID:   installationID,
+		DeviceID:         completed.GetDeviceId(),
+		AgentToken:       approved.pending.AgentToken,
+
+		HeartbeatIntervalSeconds: completed.
+			GetHeartbeatIntervalSeconds(),
+	}
+
+	pendingRequest, err := state.NewCertificateRequest()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	certificateState := state.CertificateState{
+		InstallationID: enrolled.InstallationID,
+		DeviceID:       enrolled.DeviceID,
+		Pending:        pendingRequest,
+	}
+
+	certificate, err := bootstrap.RequestCertificate(
+		ctx,
+		enrolled,
+		certificateState,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pair, err := certificate.TLSCertificate(
+		enrolled,
+		time.Now(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	monitor, err := agentclient.NewWithCertificate(
+		address,
+		caPEM,
+		pair,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -831,8 +895,12 @@ func TestEnrollmentDecisionHTTP(t *testing.T) {
 		approved.pending.AgentToken,
 	)
 
-	if err != nil || interval == 0 {
-		t.Fatal("approved monitoring credential was not accepted")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if interval == 0 {
+		t.Fatal("incorrect heartbeat interval")
 	}
 
 	_, err = monitor.Heartbeat(

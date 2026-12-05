@@ -19,13 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentService_Enroll_FullMethodName              = "/rackos.v1.AgentService/Enroll"
-	AgentService_SubmitEnrollment_FullMethodName    = "/rackos.v1.AgentService/SubmitEnrollment"
-	AgentService_GetEnrollmentStatus_FullMethodName = "/rackos.v1.AgentService/GetEnrollmentStatus"
-	AgentService_CompleteEnrollment_FullMethodName  = "/rackos.v1.AgentService/CompleteEnrollment"
-	AgentService_Heartbeat_FullMethodName           = "/rackos.v1.AgentService/Heartbeat"
-	AgentService_ReportInventory_FullMethodName     = "/rackos.v1.AgentService/ReportInventory"
-	AgentService_ReportPerformance_FullMethodName   = "/rackos.v1.AgentService/ReportPerformance"
+	AgentService_Enroll_FullMethodName               = "/rackos.v1.AgentService/Enroll"
+	AgentService_SubmitEnrollment_FullMethodName     = "/rackos.v1.AgentService/SubmitEnrollment"
+	AgentService_GetEnrollmentStatus_FullMethodName  = "/rackos.v1.AgentService/GetEnrollmentStatus"
+	AgentService_CompleteEnrollment_FullMethodName   = "/rackos.v1.AgentService/CompleteEnrollment"
+	AgentService_ProvisionCertificate_FullMethodName = "/rackos.v1.AgentService/ProvisionCertificate"
+	AgentService_RenewCertificate_FullMethodName     = "/rackos.v1.AgentService/RenewCertificate"
+	AgentService_Heartbeat_FullMethodName            = "/rackos.v1.AgentService/Heartbeat"
+	AgentService_ReportInventory_FullMethodName      = "/rackos.v1.AgentService/ReportInventory"
+	AgentService_ReportPerformance_FullMethodName    = "/rackos.v1.AgentService/ReportPerformance"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -40,6 +42,8 @@ type AgentServiceClient interface {
 	SubmitEnrollment(ctx context.Context, in *SubmitEnrollmentRequest, opts ...grpc.CallOption) (*EnrollmentStatusResponse, error)
 	GetEnrollmentStatus(ctx context.Context, in *GetEnrollmentStatusRequest, opts ...grpc.CallOption) (*EnrollmentStatusResponse, error)
 	CompleteEnrollment(ctx context.Context, in *CompleteEnrollmentRequest, opts ...grpc.CallOption) (*CompleteEnrollmentResponse, error)
+	ProvisionCertificate(ctx context.Context, in *ProvisionCertificateRequest, opts ...grpc.CallOption) (*AgentCertificateResponse, error)
+	RenewCertificate(ctx context.Context, in *RenewCertificateRequest, opts ...grpc.CallOption) (*AgentCertificateResponse, error)
 	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
 	ReportInventory(ctx context.Context, in *ReportInventoryRequest, opts ...grpc.CallOption) (*ReportInventoryResponse, error)
 	ReportPerformance(ctx context.Context, in *ReportPerformanceRequest, opts ...grpc.CallOption) (*ReportPerformanceResponse, error)
@@ -93,6 +97,26 @@ func (c *agentServiceClient) CompleteEnrollment(ctx context.Context, in *Complet
 	return out, nil
 }
 
+func (c *agentServiceClient) ProvisionCertificate(ctx context.Context, in *ProvisionCertificateRequest, opts ...grpc.CallOption) (*AgentCertificateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AgentCertificateResponse)
+	err := c.cc.Invoke(ctx, AgentService_ProvisionCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) RenewCertificate(ctx context.Context, in *RenewCertificateRequest, opts ...grpc.CallOption) (*AgentCertificateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AgentCertificateResponse)
+	err := c.cc.Invoke(ctx, AgentService_RenewCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentServiceClient) Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HeartbeatResponse)
@@ -135,6 +159,8 @@ type AgentServiceServer interface {
 	SubmitEnrollment(context.Context, *SubmitEnrollmentRequest) (*EnrollmentStatusResponse, error)
 	GetEnrollmentStatus(context.Context, *GetEnrollmentStatusRequest) (*EnrollmentStatusResponse, error)
 	CompleteEnrollment(context.Context, *CompleteEnrollmentRequest) (*CompleteEnrollmentResponse, error)
+	ProvisionCertificate(context.Context, *ProvisionCertificateRequest) (*AgentCertificateResponse, error)
+	RenewCertificate(context.Context, *RenewCertificateRequest) (*AgentCertificateResponse, error)
 	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)
 	ReportInventory(context.Context, *ReportInventoryRequest) (*ReportInventoryResponse, error)
 	ReportPerformance(context.Context, *ReportPerformanceRequest) (*ReportPerformanceResponse, error)
@@ -159,6 +185,12 @@ func (UnimplementedAgentServiceServer) GetEnrollmentStatus(context.Context, *Get
 }
 func (UnimplementedAgentServiceServer) CompleteEnrollment(context.Context, *CompleteEnrollmentRequest) (*CompleteEnrollmentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompleteEnrollment not implemented")
+}
+func (UnimplementedAgentServiceServer) ProvisionCertificate(context.Context, *ProvisionCertificateRequest) (*AgentCertificateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProvisionCertificate not implemented")
+}
+func (UnimplementedAgentServiceServer) RenewCertificate(context.Context, *RenewCertificateRequest) (*AgentCertificateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RenewCertificate not implemented")
 }
 func (UnimplementedAgentServiceServer) Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Heartbeat not implemented")
@@ -262,6 +294,42 @@ func _AgentService_CompleteEnrollment_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_ProvisionCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProvisionCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).ProvisionCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_ProvisionCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).ProvisionCertificate(ctx, req.(*ProvisionCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_RenewCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenewCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).RenewCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_RenewCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).RenewCertificate(ctx, req.(*RenewCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentService_Heartbeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HeartbeatRequest)
 	if err := dec(in); err != nil {
@@ -338,6 +406,14 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CompleteEnrollment",
 			Handler:    _AgentService_CompleteEnrollment_Handler,
+		},
+		{
+			MethodName: "ProvisionCertificate",
+			Handler:    _AgentService_ProvisionCertificate_Handler,
+		},
+		{
+			MethodName: "RenewCertificate",
+			Handler:    _AgentService_RenewCertificate_Handler,
 		},
 		{
 			MethodName: "Heartbeat",

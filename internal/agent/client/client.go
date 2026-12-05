@@ -35,6 +35,33 @@ type Client struct {
 }
 
 func New(address string, caPEM []byte) (*Client, error) {
+	return newClient(address, caPEM, nil)
+}
+
+func NewWithCertificate(
+	address string,
+	caPEM []byte,
+	certificate tls.Certificate,
+) (*Client, error) {
+	if len(certificate.Certificate) == 0 ||
+		certificate.PrivateKey == nil {
+		return nil, errors.New(
+			"client certificate is required",
+		)
+	}
+
+	return newClient(
+		address,
+		caPEM,
+		&certificate,
+	)
+}
+
+func newClient(
+	address string,
+	caPEM []byte,
+	certificate *tls.Certificate,
+) (*Client, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || host == "" {
 		return nil, errors.New(
@@ -61,6 +88,12 @@ func New(address string, caPEM []byte) (*Client, error) {
 		MinVersion: tls.VersionTLS13,
 		RootCAs:    roots,
 		ServerName: host,
+	}
+
+	if certificate != nil {
+		tlsConfig.Certificates = []tls.Certificate{
+			*certificate,
+		}
 	}
 
 	conn, err := grpc.NewClient(

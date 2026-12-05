@@ -395,7 +395,15 @@ After enrollment completes successfully, run:
 ```
 
 The agent establishes a verified TLS connection to the
-appliance and begins reporting monitoring information.
+appliance and automatically provisions its client
+certificate when necessary.
+
+The agent then establishes a mutually authenticated
+TLS connection and begins reporting monitoring
+information.
+
+Client certificates are renewed automatically before
+expiration.
 
 The enrolled machine should appear in the registered
 device list in the management console.
@@ -1040,6 +1048,17 @@ configuration, and collected monitoring history.
 Protect runtime directories and backups from
 unauthorized access.
 
+Agent state includes the completed enrollment identity
+in agent.json and the certificate credentials in
+agent-tls.json.
+
+Both files must be preserved when updating or
+backing up an enrolled agent.
+
+Certificate state contains private keys and must
+never be committed to version control or included
+in diagnostic reports.
+
 ## Updating RackOS
 
 RackOS does not currently provide an automated update
@@ -1081,11 +1100,30 @@ go build -o bin/rackosctl ./cmd/rackosctl
 go build -o bin/rackos-agent ./cmd/rackos-agent
 ```
 
-Update remote agent installations as appropriate.
+Update all remote agent installations to a compatible
+revision supporting mutual TLS.
 
-During pre-alpha development, keeping the appliance
-and agents on compatible development revisions is
-recommended.
+When upgrading from an earlier bearer-only installation,
+preserve the appliance database, certificate authority,
+and each agent's original state directory.
+
+Existing agents automatically provision their client
+certificates when restarted with the upgraded binary.
+
+Repeat enrollment is not required when the original
+registered identity and bearer credential remain valid.
+
+Older agent binaries cannot report telemetry to an
+appliance requiring mutual TLS.
+
+Existing agents automatically provision their client
+certificates when restarted with the upgraded binary.
+
+Repeat enrollment is not required when the original
+registered identity and bearer credential remain valid.
+
+Older agent binaries cannot report telemetry to an
+appliance requiring mutual TLS.
 
 ### Restart RackOS
 
@@ -1271,6 +1309,44 @@ agent identity or discard an active enrollment.
 Verify that enrollment completed successfully and that
 the agent monitoring process is running.
 
+Verify that:
+
+- The appliance and agent support mutual TLS.
+- The original agent state directory is being used.
+- Certificate provisioning has completed successfully.
+- The agent certificate has not expired.
+- The appliance and agent clocks are accurate.
+- The agent credential has not been revoked.
+- No other agent process owns the same state directory.
+
+Do not delete agent-tls.json to resolve authentication
+failures.
+
+A registered certificate cannot be replaced using
+the bearer credential alone.
+
+Lost or expired certificate credentials may require
+fresh administrator-approved enrollment.
+
+Verify that:
+
+- The appliance and agent support mutual TLS.
+- The original agent state directory is being used.
+- Certificate provisioning has completed successfully.
+- The agent certificate has not expired.
+- The appliance and agent clocks are accurate.
+- The agent credential has not been revoked.
+- No other agent process owns the same state directory.
+
+Do not delete agent-tls.json to resolve authentication
+failures.
+
+A registered certificate cannot be replaced using
+the bearer credential alone.
+
+Lost or expired certificate credentials may require
+fresh administrator-approved enrollment.
+
 Enable debug logging:
 
 ```bash
@@ -1356,11 +1432,17 @@ installing or evaluating RackOS:
 - Do not run the appliance or agent as root unless
   a specific, understood requirement makes it necessary.
 
-RackOS currently uses verified TLS and individual
-agent bearer credentials.
+RackOS requires mutually authenticated TLS 1.3 and
+individual agent bearer credentials for telemetry.
 
-Mutual TLS and automatic agent credential renewal
-remain planned capabilities.
+Agent private keys are generated locally and retained
+within private credential state files.
+
+Certificate provisioning and renewal are automatic.
+
+Enrollment continues to require verified appliance
+identity, a valid invitation, and explicit administrator
+approval.
 
 Remote management through reverse proxies, port
 forwarding, or other remote access mechanisms is
@@ -1383,8 +1465,6 @@ as supported installation or deployment workflows:
 - Automated software updates.
 - Supported downgrade and rollback procedures.
 - Remote browser-based management.
-- Mutual TLS agent authentication.
-- Automatic agent credential renewal.
 - Production deployment support.
 - Dedicated RackOS hardware and firmware distribution.
 

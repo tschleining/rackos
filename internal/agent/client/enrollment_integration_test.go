@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"encoding/base64"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/enrollment"
 	"github.com/tschleining/rackos/internal/appliance/grpcserver"
 	"github.com/tschleining/rackos/internal/appliance/pki"
+	"github.com/tschleining/rackos/internal/testutil"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -42,6 +44,7 @@ func startEnrollmentTestServer(
 	dir string,
 	installationID string,
 	service rackosv1.AgentServiceServer,
+	configuredTLS ...*tls.Config,
 ) (string, []byte) {
 	t.Helper()
 
@@ -59,6 +62,10 @@ func startEnrollmentTestServer(
 
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if len(configuredTLS) == 1 {
+		tlsConfig = configuredTLS[0]
 	}
 
 	server := grpcserver.New(
@@ -188,13 +195,34 @@ func TestAgentEnrollmentApprovalTLS(t *testing.T) {
 
 	seedEnrollmentIntegrationAdministrator(t, db)
 
-	const installationID = "enrollment-integration-appliance"
+	const installationID = "00000000-0000-4000-8000-000000000001"
+
+	baseTLS, err := pki.LoadOrCreate(
+		dir,
+		installationID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dir,
+		installationID,
+		baseTLS,
+	)
 
 	address, caPEM := startEnrollmentTestServer(
 		t,
 		dir,
 		installationID,
-		agentservice.New(db, installationID),
+		agentservice.NewWithCertificateRegistry(
+			db,
+			installationID,
+			registry,
+		),
+		tlsConfig,
 	)
 
 	invitation, err := enrollment.Issue(
@@ -513,10 +541,20 @@ func TestAgentEnrollmentApprovalTLS(t *testing.T) {
 		t.Fatal("incorrect registered device metadata")
 	}
 
-	monitoringClient, err := New(address, caPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
+	certificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		recoveryClient.connection.service,
+		installationID,
+		completed.GetDeviceId(),
+		pending.AgentToken,
+	)
+
+	monitoringClient, err := NewWithCertificate(
+		address,
+		caPEM,
+		certificate,
+	)
 
 	defer monitoringClient.Close()
 

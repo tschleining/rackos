@@ -63,7 +63,19 @@ func TestInventoryReportingIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := agentservice.New(db, installationID)
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dir,
+		installationID,
+		tlsConfig,
+	)
+
+	service := agentservice.NewWithCertificateRegistry(
+		db,
+		installationID,
+		registry,
+	)
 
 	server := grpcserver.New(tlsConfig, service)
 
@@ -123,12 +135,6 @@ func TestInventoryReportingIntegration(t *testing.T) {
 
 	rpc := rackosv1.NewAgentServiceClient(connection)
 
-	client, err := agentclient.New(address, caPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-
 	// Enroll two independent test devices.
 	enrollDevice := func(
 		hostname string,
@@ -151,6 +157,57 @@ func TestInventoryReportingIntegration(t *testing.T) {
 
 	first := enrollDevice("inventory-test-1.local")
 	second := enrollDevice("inventory-test-2.local")
+
+	firstCertificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		rpc,
+		installationID,
+		first.GetDeviceId(),
+		first.GetAgentToken(),
+	)
+
+	secondCertificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		rpc,
+		installationID,
+		second.GetDeviceId(),
+		second.GetAgentToken(),
+	)
+
+	firstConnection := testutil.AgentCertificateConnection(
+		t,
+		listener.Addr().String(),
+		caPEM,
+		firstCertificate,
+	)
+	defer firstConnection.Close()
+
+	secondConnection := testutil.AgentCertificateConnection(
+		t,
+		listener.Addr().String(),
+		caPEM,
+		secondCertificate,
+	)
+	defer secondConnection.Close()
+
+	rpc = testutil.RouteAgentRPCs(
+		first.GetAgentToken(),
+		firstConnection,
+		second.GetAgentToken(),
+		secondConnection,
+	)
+
+	client, err := agentclient.NewWithCertificate(
+		address,
+		caPEM,
+		firstCertificate,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
 
 	now := time.Now().UTC()
 	bootTime := now.Add(-24 * time.Hour)
@@ -197,6 +254,26 @@ func TestInventoryReportingIntegration(t *testing.T) {
 	}
 
 	repository := devices.NewRepository(db)
+
+	t.Run("certificate belongs to another device", func(t *testing.T) {
+		firstRPC := rackosv1.NewAgentServiceClient(
+			firstConnection,
+		)
+
+		_, err := firstRPC.ReportInventory(
+			inventoryAuthContext(
+				ctx,
+				second.GetAgentToken(),
+			),
+			newRequest(second.GetDeviceId()),
+		)
+
+		requireInventoryCode(
+			t,
+			err,
+			codes.Unauthenticated,
+		)
+	})
 
 	t.Run("authenticated agent reporting", func(t *testing.T) {
 		before, err := repository.Get(

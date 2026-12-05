@@ -17,6 +17,7 @@ import (
 	"github.com/tschleining/rackos/internal/appliance/config"
 	"github.com/tschleining/rackos/internal/appliance/connectors"
 	"github.com/tschleining/rackos/internal/appliance/connectors/proxmox"
+	"github.com/tschleining/rackos/internal/appliance/credentials"
 	"github.com/tschleining/rackos/internal/appliance/database"
 	"github.com/tschleining/rackos/internal/appliance/devices"
 	"github.com/tschleining/rackos/internal/appliance/discovery"
@@ -477,14 +478,54 @@ func run(
 
 	logger.Info("Connector management API initialized")
 
-	agentService := agentservice.New(
-		db,
+	agentIssuer, err := pki.LoadAgentIssuer(
+		cfg.DataDir,
 		installationID,
 	)
 
+	if err != nil {
+		return fmt.Errorf(
+			"initialize agent certificate issuer: %w",
+			err,
+		)
+	}
+
+	certificateRegistry :=
+		credentials.NewCertificateRegistry(
+			db,
+			agentIssuer,
+		)
+
+	agentTLSConfig, err :=
+		agentIssuer.ClientAuthenticationTLS(
+			tlsConfig,
+		)
+
+	if err != nil {
+		return fmt.Errorf(
+			"initialize agent client authentication: %w",
+			err,
+		)
+	}
+
+	agentService :=
+		agentservice.NewWithCertificateRegistry(
+			db,
+			installationID,
+			certificateRegistry,
+		)
+
 	grpcServer := grpcserver.New(
-		tlsConfig,
+		agentTLSConfig,
 		agentService,
+	)
+
+	logger.Info(
+		"Agent certificate service initialized",
+		"certificate_lifetime",
+		pki.AgentCertificateLifetime.String(),
+		"renewal_window",
+		pki.AgentCertificateRenewBefore.String(),
 	)
 
 	logger.Info("Agent service initialized",

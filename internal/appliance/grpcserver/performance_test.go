@@ -74,7 +74,19 @@ func TestPerformanceReportingIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := agentservice.New(db, installationID)
+	tlsConfig, registry := testutil.ConfigureAgentTLS(
+		t,
+		db,
+		dir,
+		installationID,
+		tlsConfig,
+	)
+
+	service := agentservice.NewWithCertificateRegistry(
+		db,
+		installationID,
+		registry,
+	)
 
 	server := grpcserver.New(
 		tlsConfig,
@@ -165,6 +177,47 @@ func TestPerformanceReportingIntegration(t *testing.T) {
 
 	second := enrollDevice(
 		"performance-test-2.local",
+	)
+
+	firstCertificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		rpc,
+		installationID,
+		first.GetDeviceId(),
+		first.GetAgentToken(),
+	)
+
+	secondCertificate := testutil.ProvisionAgentCertificate(
+		t,
+		ctx,
+		rpc,
+		installationID,
+		second.GetDeviceId(),
+		second.GetAgentToken(),
+	)
+
+	firstConnection := testutil.AgentCertificateConnection(
+		t,
+		listener.Addr().String(),
+		caPEM,
+		firstCertificate,
+	)
+	defer firstConnection.Close()
+
+	secondConnection := testutil.AgentCertificateConnection(
+		t,
+		listener.Addr().String(),
+		caPEM,
+		secondCertificate,
+	)
+	defer secondConnection.Close()
+
+	rpc = testutil.RouteAgentRPCs(
+		first.GetAgentToken(),
+		firstConnection,
+		second.GetAgentToken(),
+		secondConnection,
 	)
 
 	deviceID := first.GetDeviceId()
